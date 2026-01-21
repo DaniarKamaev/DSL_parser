@@ -85,15 +85,11 @@ var app = builder.Build();
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Health check
 app.MapGet("/api/v1/ping", () => Results.Json(new { status = "ok" }));
 
-// Регистрация всех эндпоинтов
-// Auth
 app.RegisterMap();
 app.LoginMap();
 
-// Users
 app.UsersMap();
 app.CreateUserMap();
 app.GetMyUserMap();
@@ -102,7 +98,6 @@ app.GetCurrentUserMap();
 app.UpdateCurrentUserMap();
 app.DeleteUserMap();
 
-// Fraud Rules
 app.GetFraudRulesMap();
 app.GetFraudRuleByIdMap();
 app.CreateFraudRuleMap();
@@ -110,7 +105,6 @@ app.UpdateFraudRuleMap();
 app.DeleteFraudRuleMap();
 app.ValidateDslMap();
 
-// Transactions
 app.CreateTransactionMap();
 app.GetTransactionsMap();
 app.GetTransactionByIdMap();
