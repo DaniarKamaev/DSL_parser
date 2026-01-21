@@ -81,14 +81,34 @@ builder.Services.AddAuthentication(options =>
     });
 
 var app = builder.Build();
-
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<AntifraudContext>();
-    dbContext.Database.Migrate();
     
-    await SeedData.SeedInitialData(dbContext);
+    try
+    {
+        await dbContext.Database.EnsureCreatedAsync();
+        Console.WriteLine("Database created/ensured");
+        
+        var canConnect = await dbContext.Database.CanConnectAsync();
+        if (canConnect)
+        {
+            Console.WriteLine("Database connection successful");
+            
+            await SeedData.SeedInitialData(dbContext);
+        }
+        else
+        {
+            Console.WriteLine("Cannot connect to database");
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Database error: {ex.Message}");
+        throw;
+    }
 }
+
 
 app.UseAuthentication();
 app.UseAuthorization();
