@@ -1,0 +1,11 @@
+namespace csharp.Features.DTO.ApiErrorDto;
+
+public class ApiErrorDto
+{
+    public string Code { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public string TraceId { get; set; } = string.Empty;
+    public DateTime Timestamp { get; set; }
+    public string Path { get; set; } = string.Empty;
+    public object? Details { get; set; }
+}
