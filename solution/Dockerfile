@@ -2,8 +2,16 @@ FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 
 WORKDIR /src
 
-COPY . .
+COPY solution/*.csproj ./solution/
+COPY solution/*.sln ./solution/
+
+WORKDIR /src/solution
 RUN dotnet restore
+
+WORKDIR /src
+COPY solution/ ./solution/
+
+WORKDIR /src/solution
 RUN dotnet publish -c Release -o /app/publish
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
