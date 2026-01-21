@@ -2,7 +2,7 @@ FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 
 WORKDIR /src
 
-COPY ./solution .
+COPY . .
 RUN dotnet restore
 RUN dotnet publish -c Release -o /app/publish
 
@@ -17,5 +17,7 @@ RUN apt-get update \
 COPY --from=build /app/publish .
 
 ENV SERVER_PORT=8080
+
+EXPOSE 8080
 
 ENTRYPOINT ["dotnet", "csharp.dll"]
