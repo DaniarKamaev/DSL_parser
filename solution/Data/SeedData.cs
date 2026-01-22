@@ -1,3 +1,4 @@
+using csharp.Features.Auth.Register;
 using csharp.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,7 +15,7 @@ public static class SeedData
             {
                 Id = Guid.NewGuid(),
                 Email = "admin@mail.ru",
-                PasswordHash = "jG7b7/IKnIxy2AC+7z3S50wXxGEsDT4l/5Lh2tLy2sUh3J/eI4znhTPUK5dhLf3g", // 123123123aA!
+                PasswordHash = csharp.Features.Auth.Register.HashCreater.HashPassword("123123123aA!"), // 123123123aA!
                 FullName = "Test Test",
                 Region = "RU-MOW",
                 Gender = "MALE",
