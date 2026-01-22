@@ -12,16 +12,16 @@ public class CreateFraudRuleHandler : IRequestHandler<CreateFraudRuleRequest, Fr
 {
     private readonly AntifraudContext _db;
     private readonly IHttpContextAccessor _accessor;
-    private readonly DslParser _dslParser;
+    private readonly IServiceProvider _serviceProvider;
     
     public CreateFraudRuleHandler(
         AntifraudContext db, 
         IHttpContextAccessor accessor,
-        DslParser dslParser)
+        IServiceProvider serviceProvider)
     {
         _db = db;
         _accessor = accessor;
-        _dslParser = dslParser;
+        _serviceProvider = serviceProvider;
     }
     
     public async Task<FraudRuleDto> Handle(CreateFraudRuleRequest request, CancellationToken cancellationToken)
@@ -94,7 +94,23 @@ public class CreateFraudRuleHandler : IRequestHandler<CreateFraudRuleRequest, Fr
             );
         }
         
-        var rule = new csharp.Models.FraudRule
+        try
+        {
+            var dslParserFactory = _serviceProvider.GetRequiredService<Func<string, DslParser>>();
+            var parser = dslParserFactory(request.DslExpression);
+            var parseResult = parser.Parse();
+            
+            if (!parseResult.IsValid)
+            {
+                // TODO: Лшгирование
+            }
+        }
+        catch (Exception)
+        {
+            // TODO: Добавить че нибудь
+        }
+        
+        var rule = new Models.FraudRule
         {
             Id = Guid.NewGuid(),
             Name = request.Name,

@@ -12,12 +12,12 @@ namespace csharp.Features.FraudRules.ValidateDsl;
 public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidateResponseDto>
 {
     private readonly IHttpContextAccessor _accessor;
-    private readonly DslParser _dslParser;
+    private readonly IServiceProvider _serviceProvider;
     
-    public ValidateDslHandler(IHttpContextAccessor accessor, DslParser dslParser)
+    public ValidateDslHandler(IHttpContextAccessor accessor, IServiceProvider serviceProvider)
     {
         _accessor = accessor;
-        _dslParser = dslParser;
+        _serviceProvider = serviceProvider;
     }
     
     public Task<DslValidateResponseDto> Handle(ValidateDslRequest request, CancellationToken cancellationToken)
@@ -39,7 +39,7 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
             throw new ValidationException("Ошибка валидации полей", validationErrors);
         }
         
-        var result = GetTier0ValidationResult(request.DslExpression);
+        var result = GetRealValidationResult(request.DslExpression);
         
         return Task.FromResult(result);
     }
@@ -69,28 +69,13 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
         return errors;
     }
     
-    private DslValidateResponseDto GetTier0ValidationResult(string dslExpression)
-    {
-        return new DslValidateResponseDto
-        {
-            IsValid = false,
-            NormalizedExpression = null,
-            Errors = new List<DslErrorDto>
-            {
-                new()
-                {
-                    Code = "DSL_NOT_IMPLEMENTED",
-                    Message = "DSL парсер находится на уровне 0 (не реализован). Всегда возвращает false."
-                }
-            }
-        };
-    }
-    
     private DslValidateResponseDto GetRealValidationResult(string dslExpression)
     {
         try
         {
-            var parseResult = _dslParser.Parse();
+            var dslParserFactory = _serviceProvider.GetRequiredService<Func<string, DslParser>>();
+            var parser = dslParserFactory(dslExpression);
+            var parseResult = parser.Parse();
             
             return new DslValidateResponseDto
             {

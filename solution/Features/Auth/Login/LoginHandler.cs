@@ -1,4 +1,5 @@
 using csharp.Data;
+using csharp.Exceptions;
 using csharp.Features.Auth.Register;
 using csharp.Features.DTO;
 using MediatR;
@@ -23,16 +24,36 @@ public class LoginHandler : IRequestHandler<LoginRequest, AuthResponse>
             .FirstOrDefaultAsync(x => x.Email == request.Email, cancellationToken);
         
         if (user == null)
-            throw new Exception("User not found");
+        {
+            throw new UnauthorizedException(
+                message: "Неверный email или пароль",
+                code: "UNAUTHORIZED",
+                traceId: Guid.NewGuid().ToString(),
+                path: "/api/v1/auth/login"
+            );
+        }
 
         if (!user.IsActive)
-            throw new Exception("USER_INACTIVE");
+        {
+            throw new ForbiddenException(
+                message: "Пользователь деактивирован",
+                code: "USER_INACTIVE",
+                traceId: Guid.NewGuid().ToString(),
+                path: "/api/v1/auth/login"
+            );
+        }
         
-
         bool isValidPassword = HashCreater.VerifyPassword(request.Password, user.PasswordHash);
 
         if (!isValidPassword)
-            throw new Exception("Invalid password");
+        {
+            throw new UnauthorizedException(
+                message: "Неверный email или пароль",
+                code: "UNAUTHORIZED",
+                traceId: Guid.NewGuid().ToString(),
+                path: "/api/v1/auth/login"
+            );
+        }
         
         var userResponse = new UserDto
         {
@@ -51,6 +72,5 @@ public class LoginHandler : IRequestHandler<LoginRequest, AuthResponse>
         
         string token = AuthHelper.GenerateJwtToken(user, _configuration);
         return new AuthResponse(token, 60 * 60, userResponse);
-
     }
 }

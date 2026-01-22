@@ -1,13 +1,18 @@
-// RuleEvaluator.cs
+
 using csharp.Models;
-using csharp.Features.DTO;
 using csharp.Features.DTO.FraudRuleDto;
-using csharp.Features.DTO.TransactionDto;
 
 namespace csharp.Features.DSL;
 
 public class RuleEvaluator
 {
+    private readonly IServiceProvider _serviceProvider;
+    
+    public RuleEvaluator(IServiceProvider serviceProvider)
+    {
+        _serviceProvider = serviceProvider;
+    }
+    
     public FraudRuleEvaluationResultDto EvaluateRule(
         FraudRule rule, 
         Transaction transaction, 
@@ -31,10 +36,11 @@ public class RuleEvaluator
                 return result;
             }
             
-            var parser = new DslParser(rule.DslExpression);
+            var dslParserFactory = _serviceProvider.GetRequiredService<Func<string, DslParser>>();
+            var parser = dslParserFactory(rule.DslExpression);
             var parseResult = parser.Parse();
             
-            if (!parseResult.IsValid)
+            if (!parseResult.IsValid || parseResult.Expression == null)
             {
                 result.Description = "Невалидное выражение DSL";
                 return result;
@@ -46,7 +52,7 @@ public class RuleEvaluator
                 User = user
             };
             
-            var matched = parseResult.Expression!.Evaluate(context);
+            var matched = parseResult.Expression.Evaluate(context);
             result.Matched = matched;
             
             result.Description = GenerateDescription(rule, matched, context);

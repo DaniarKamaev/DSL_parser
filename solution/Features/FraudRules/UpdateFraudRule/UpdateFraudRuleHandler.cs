@@ -13,16 +13,16 @@ public class UpdateFraudRuleHandler : IRequestHandler<UpdateFraudRuleRequest, Fr
 {
     private readonly AntifraudContext _db;
     private readonly IHttpContextAccessor _accessor;
-    private readonly DslParser _dslParser;
+    private readonly IServiceProvider _serviceProvider;
     
     public UpdateFraudRuleHandler(
         AntifraudContext db, 
         IHttpContextAccessor accessor,
-        DslParser dslParser)
+        IServiceProvider serviceProvider)
     {
         _db = db;
         _accessor = accessor;
-        _dslParser = dslParser;
+        _serviceProvider = serviceProvider;
     }
     
     public async Task<FraudRuleDto> Handle(UpdateFraudRuleRequest request, CancellationToken cancellationToken)
@@ -109,6 +109,21 @@ public class UpdateFraudRuleHandler : IRequestHandler<UpdateFraudRuleRequest, Fr
                     path: $"/api/v1/fraud-rules/{request.Id}"
                 );
             }
+        }
+        
+        try
+        {
+            var dslParserFactory = _serviceProvider.GetRequiredService<Func<string, DslParser>>();
+            var parser = dslParserFactory(request.DslExpression);
+            var parseResult = parser.Parse();
+            if (!parseResult.IsValid)
+            {
+                // добавить логирование
+            }
+        }
+        catch (Exception)
+        {
+            // TODO: Ченибудь логировать
         }
         
         rule.Name = request.Name;

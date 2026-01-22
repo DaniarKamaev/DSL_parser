@@ -38,7 +38,8 @@ public class DslParser
             {
                 Expression = expression,
                 Errors = _errors,
-                IsValid = _errors.Count == 0
+                IsValid = _errors.Count == 0,
+                NormalizedExpression = NormalizeExpression(expression)
             };
         }
         catch (ParseException ex)
@@ -60,12 +61,14 @@ public class DslParser
         
         while (MatchToken("OR", StringComparison.OrdinalIgnoreCase))
         {
+            SkipWhitespace();
             var right = ParseTerm();
             left = new LogicalNode
             {
                 Operator = LogicalOperator.Or,
                 Children = new List<ExpressionNode> { left, right }
             };
+            SkipWhitespace();
         }
         
         return left;
@@ -77,12 +80,14 @@ public class DslParser
         
         while (MatchToken("AND", StringComparison.OrdinalIgnoreCase))
         {
+            SkipWhitespace();
             var right = ParseFactor();
             left = new LogicalNode
             {
                 Operator = LogicalOperator.And,
                 Children = new List<ExpressionNode> { left, right }
             };
+            SkipWhitespace();
         }
         
         return left;
@@ -106,7 +111,9 @@ public class DslParser
         if (Peek() == '(')
         {
             Expect('(');
+            SkipWhitespace();
             var expression = ParseExpression();
+            SkipWhitespace();
             Expect(')');
             return expression;
         }
@@ -135,27 +142,38 @@ public class DslParser
     private Field ParseField()
     {
         var start = _position;
-        var token = ReadUntil(ch => !char.IsLetterOrDigit(ch) && ch != '.');
+        var token = ReadIdentifier();
         
         if (string.IsNullOrEmpty(token))
             throw new ParseException("Ожидалось имя поля", _position, GetNearText());
         
-        return token.ToLower() switch
+        var normalizedToken = token.ToLowerInvariant();
+        
+        return normalizedToken switch
         {
             "amount" => Field.Amount,
             "currency" => Field.Currency,
             "merchantid" => Field.MerchantId,
+            "merchant.id" => Field.MerchantId,
             "ipaddress" => Field.IpAddress,
+            "ip.address" => Field.IpAddress,
             "deviceid" => Field.DeviceId,
+            "device.id" => Field.DeviceId,
             "user.age" => Field.UserAge,
             "user.region" => Field.UserRegion,
+            "userage" => Field.UserAge,
+            "userregion" => Field.UserRegion,
             _ => throw new ParseException($"Неизвестное поле: {token}", start, GetNearText())
         };
     }
     
     private Operator ParseOperator()
     {
+        var start = _position;
         var token = ReadOperator();
+        
+        if (string.IsNullOrEmpty(token))
+            throw new ParseException("Ожидался оператор сравнения", start, GetNearText());
         
         return token switch
         {
@@ -165,7 +183,7 @@ public class DslParser
             "<=" => Operator.LessThanOrEqual,
             "=" => Operator.Equal,
             "!=" => Operator.NotEqual,
-            _ => throw new ParseException($"Неизвестный оператор: {token}", _position, GetNearText())
+            _ => throw new ParseException($"Неизвестный оператор: {token}", start, GetNearText())
         };
     }
     
@@ -182,7 +200,7 @@ public class DslParser
         }
         else
         {
-            var numberStr = ReadWhile(ch => char.IsDigit(ch) || ch == '.');
+            var numberStr = ReadNumber();
             if (decimal.TryParse(numberStr, out var number))
             {
                 return new NumberValue(number);
@@ -208,7 +226,6 @@ public class DslParser
         }
         
         _position += token.Length;
-        SkipWhitespace();
         return true;
     }
     
@@ -233,6 +250,18 @@ public class DslParser
         var end = Math.Min(_input.Length, _position + length);
         return _input.Substring(start, end - start);
     }
+    
+    private string ReadIdentifier()
+    {
+        var start = _position;
+        while (_position < _input.Length && (char.IsLetterOrDigit(_input[_position]) || _input[_position] == '.'))
+        {
+            _position++;
+        }
+        
+        return _input.Substring(start, _position - start);
+    }
+    
     private string ReadUntil(Func<char, bool> stopCondition)
     {
         var start = _position;
@@ -244,14 +273,29 @@ public class DslParser
         return _input.Substring(start, _position - start);
     }
 
-    private string ReadWhile(Func<char, bool> continueCondition)
+    private string ReadNumber()
     {
         var start = _position;
-        while (_position < _input.Length && continueCondition(_input[_position]))
+        bool hasDecimalPoint = false;
+        
+        while (_position < _input.Length)
         {
-            _position++;
+            var current = _input[_position];
+            if (char.IsDigit(current))
+            {
+                _position++;
+            }
+            else if (current == '.' && !hasDecimalPoint)
+            {
+                hasDecimalPoint = true;
+                _position++;
+            }
+            else
+            {
+                break;
+            }
         }
-    
+        
         return _input.Substring(start, _position - start);
     }
 
@@ -286,6 +330,11 @@ public class DslParser
             return current.ToString();
         }
     
-        throw new ParseException($"Ожидался оператор сравнения", start, GetNearText());
+        return string.Empty;
+    }
+    
+    private string NormalizeExpression(ExpressionNode node)
+    {
+        return _input.Trim();
     }
 }

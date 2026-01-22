@@ -1,9 +1,11 @@
+using csharp.Exceptions;
+using csharp.Features.DTO.ApiErrorDto;
+using csharp.Features.FraudRules.CreateFraudRule;
 using csharp.Data;
 using csharp.Features.DTO;
-using csharp.Models;
-using csharp.Shared.Enums;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+
 
 namespace csharp.Features.Auth.Register;
 
@@ -20,10 +22,46 @@ public class RegisterHandler : IRequestHandler<RegisterRequest, AuthResponse>
     
     public async Task<AuthResponse> Handle(RegisterRequest request, CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8 || request.Password.Length > 72)
+        {
+            throw new ValidationException("Пароль должен быть от 8 до 72 символов", new List<FieldError>
+            {
+                new FieldError
+                {
+                    Field = "password",
+                    Issue = "Пароль должен быть от 8 до 72 символов"
+                }
+            });
+        }
+        
+        if (!System.Text.RegularExpressions.Regex.IsMatch(request.Password, @"^(?=.*[A-Za-z])(?=.*\d).+$"))
+        {
+            throw new ValidationException("Пароль должен содержать хотя бы 1 букву и 1 цифру", new List<FieldError>
+            {
+                new FieldError
+                {
+                    Field = "password",
+                    Issue = "Пароль должен содержать хотя бы 1 букву и 1 цифру"
+                }
+            });
+        }
+
         try
         {
+            var existingUser = await _db.Users
+                .FirstOrDefaultAsync(x => x.Email == request.Email, cancellationToken);
+            
+            if (existingUser != null)
+            {
+                throw new ConflictException(
+                    message: "Пользователь с таким email уже существует",
+                    code: "EMAIL_ALREADY_EXISTS",
+                    traceId: Guid.NewGuid().ToString(),
+                    path: "/api/v1/auth/register"
+                );
+            }
+            
             Guid Id = Guid.NewGuid();
-
             string passwordHash = HashCreater.HashPassword(request.Password);
 
             var user = new Models.User
@@ -38,7 +76,8 @@ public class RegisterHandler : IRequestHandler<RegisterRequest, AuthResponse>
                 MaritalStatus = request.MaritalStatus,
                 Role = "USER",
                 IsActive = true,
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow
             };
 
             var userResponse = new UserDto
@@ -52,15 +91,9 @@ public class RegisterHandler : IRequestHandler<RegisterRequest, AuthResponse>
                 MaritalStatus = request.MaritalStatus,
                 Role = "USER",
                 IsActive = true,
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow
             };
-            
-            var existingUser = await _db.Users
-                .FirstOrDefaultAsync(x => x.Email == request.Email, cancellationToken);
-            if (existingUser != null)
-            {
-                throw new Exception("Пользователь с таким email уже существует");
-            }
             
             string token = AuthHelper.GenerateJwtToken(user, _configuration);
 
@@ -69,10 +102,13 @@ public class RegisterHandler : IRequestHandler<RegisterRequest, AuthResponse>
 
             return new AuthResponse(token, 60 * 60, userResponse);
         }
+        catch (ConflictException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
-            throw new Exception(ex.Message);
+            throw new Exception($"Ошибка при регистрации: {ex.Message}");
         }
-
     }
 }

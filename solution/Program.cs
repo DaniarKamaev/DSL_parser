@@ -40,7 +40,8 @@ builder.Services.AddMediatR(cfg =>
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<RuleEvaluator>();
-builder.Services.AddScoped<DslParser>();
+builder.Services.AddScoped<Func<string, DslParser>>(serviceProvider => 
+    input => new DslParser(input));
 
 builder.Services.AddAuthorization();
 builder.Services.AddAuthentication(options =>
