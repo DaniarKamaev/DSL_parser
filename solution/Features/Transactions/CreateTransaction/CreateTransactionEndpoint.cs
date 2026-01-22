@@ -68,15 +68,23 @@ public static class CreateTransactionEndpoint
             }
             catch (ValidationException ex)
             {
+                var validationError = new ValidationErrorResponse
+                    {
+                        Code = "VALIDATION_FAILED",
+                        Message = "Ошибка валидации полей",
+                        TraceId = Guid.NewGuid().ToString(),
+                        Timestamp = DateTime.UtcNow,
+                        Path = "/api/v1/transactions",
+                        FieldErrors = ex.Errors?.Select(e => new ValidationFieldError
+                        {
+                            Field = e.Field,
+                            Issue = e.Issue,
+                            RejectedValue = e.RejectedValue
+                        }).ToList() ?? new List<ValidationFieldError>()
+                    };
+                
                 return Results.Json(
-                    data: new ApiErrorResponse(
-                        Code: "VALIDATION_FAILED",
-                        Message: "Ошибка валидации полей",
-                        TraceId: Guid.NewGuid().ToString(),
-                        Timestamp: DateTime.UtcNow,
-                        Path: "/api/v1/transactions"
-                        //FieldErrors: ex.Errors
-                    ),
+                    data: validationError,
                     statusCode: StatusCodes.Status422UnprocessableEntity
                 );
             }
@@ -84,9 +92,6 @@ public static class CreateTransactionEndpoint
             {
                 var traceId = Guid.NewGuid().ToString();
                 var timestamp = DateTime.UtcNow;
-                
-                //app.ServiceProvider.GetRequiredService<ILogger<Program>>()
-                //    .LogError(ex, "Internal server error. TraceId: {TraceId}", traceId);
                 
                 return Results.Json(
                     data: new ApiErrorResponse(
@@ -107,7 +112,7 @@ public static class CreateTransactionEndpoint
         .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
         .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
         .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
-        .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)
+        .Produces<ValidationErrorResponse>(StatusCodes.Status422UnprocessableEntity)
         .Produces<ApiErrorResponse>(StatusCodes.Status500InternalServerError);
     }
 }

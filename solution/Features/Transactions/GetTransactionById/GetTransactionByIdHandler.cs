@@ -74,7 +74,17 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             .ThenBy(r => r.Id)
             .ToListAsync(cancellationToken);
         
-        var ruleResults = new List<FraudRuleEvaluationResultDto>();
+        var ruleResults = transaction.TransactionRuleResults?
+            .Select(rr => new FraudRuleEvaluationResultDto
+            {
+                RuleId = rr.RuleId,
+                RuleName = rr.Rule?.Name ?? "Unknown",
+                Priority = rr.Rule?.Priority ?? 0,
+                Enabled = rr.Rule?.Enabled ?? false,
+                Matched = rr.Matched,
+                Description = rr.Description
+            })
+            .ToList() ?? new List<FraudRuleEvaluationResultDto>();
         
         foreach (var rule in activeRules)
         {

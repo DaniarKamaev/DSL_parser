@@ -1,4 +1,5 @@
 using csharp.Data;
+using csharp.Exceptions;
 using csharp.Features.Auth;
 using csharp.Features.DTO.ApiErrorDto;
 using csharp.Features.DTO.TransactionDto;
@@ -72,6 +73,16 @@ public class GetTransactionsHandler : IRequestHandler<GetTransactionsRequest, Pa
         if (currentUserRole == "USER")
         {
             query = query.Where(t => t.UserId == currentUserId);
+    
+            if (request.UserId.HasValue && request.UserId.Value != currentUserId)
+            {
+                throw new ForbiddenException(
+                    message: "USER не может фильтровать по userId других пользователей",
+                    code: "FORBIDDEN",
+                    traceId: Guid.NewGuid().ToString(),
+                    path: "/api/v1/transactions"
+                );
+            }
         }
         else if (currentUserRole == "ADMIN" && request.UserId.HasValue)
         {

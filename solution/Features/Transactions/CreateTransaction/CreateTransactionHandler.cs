@@ -31,7 +31,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     
     public async Task<TransactionDecisionDto> Handle(CreateTransactionRequest request, CancellationToken cancellationToken)
     {
-        // Валидация входных данных
         var validationErrors = ValidateTransactionRequest(request);
         if (validationErrors.Any())
         {
@@ -41,7 +40,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
         var currentUserId = AuthHelper.GetCurrentUserId(_accessor);
         var currentUserRole = AuthHelper.GetCurrentUserRole(_accessor);
         
-        // Определяем userId для транзакции
         Guid userId;
         if (currentUserRole == "ADMIN")
         {
@@ -56,11 +54,18 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
         }
         else
         {
-            // USER: игнорируем userId из запроса, берем из токена
+            if (request.UserId == Guid.Empty || request.UserId != currentUserId)
+            {
+                throw new ForbiddenException(
+                    message: "USER может создавать транзакции только для себя",
+                    code: "FORBIDDEN",
+                    traceId: Guid.NewGuid().ToString(),
+                    path: "/api/v1/transactions"
+                );
+            }
             userId = currentUserId;
         }
         
-        // Проверяем существование и активность пользователя
         var user = await _db.Users
             .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
         
@@ -84,14 +89,12 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             );
         }
     
-        // Получаем активные правила
         var activeRules = await _db.FraudRules
             .Where(r => r.Enabled)
             .OrderBy(r => r.Priority)
             .ThenBy(r => r.Id)
             .ToListAsync(cancellationToken);
         
-        // Создаем транзакцию
         var transaction = new Transaction
         {
             Id = Guid.NewGuid(),
@@ -114,7 +117,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             Status = "PENDING"
         };
         
-        // Применяем правила
         var ruleResults = new List<TransactionRuleResult>();
         var dtoRuleResults = new List<FraudRuleEvaluationResultDto>();
         bool isFraud = false;
@@ -140,11 +142,9 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 isFraud = true;
         }
         
-        // Устанавливаем финальный статус
         transaction.Status = isFraud ? "DECLINED" : "APPROVED";
         transaction.IsFraud = isFraud;
         
-        // Сохраняем в БД
         await using var dbTransaction = await _db.Database.BeginTransactionAsync(cancellationToken);
         
         try
@@ -173,7 +173,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     {
         var errors = new List<FieldError>();
         
-        // Amount validation
         if (request.Amount < 0.01m || request.Amount > 999999999.99m)
         {
             errors.Add(new FieldError
@@ -184,7 +183,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             });
         }
         
-        // Currency validation (ISO 4217)
         if (string.IsNullOrWhiteSpace(request.Currency) || 
             !Regex.IsMatch(request.Currency, "^[A-Z]{3}$"))
         {
@@ -196,7 +194,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             });
         }
         
-        // Timestamp validation (не более 5 минут в будущее)
         if (request.Timestamp > DateTime.UtcNow.AddMinutes(5))
         {
             errors.Add(new FieldError
@@ -207,7 +204,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             });
         }
         
-        // MerchantId validation
         if (request.MerchantId?.Length > 64)
         {
             errors.Add(new FieldError
@@ -218,7 +214,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             });
         }
         
-        // MerchantCategoryCode validation
         if (!string.IsNullOrEmpty(request.MerchantCategoryCode) && 
             !Regex.IsMatch(request.MerchantCategoryCode, @"^\d{4}$"))
         {
@@ -230,7 +225,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             });
         }
         
-        // IpAddress validation
         if (request.IpAddress?.Length > 64)
         {
             errors.Add(new FieldError
@@ -241,7 +235,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             });
         }
         
-        // DeviceId validation
         if (request.DeviceId?.Length > 128)
         {
             errors.Add(new FieldError
@@ -252,7 +245,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             });
         }
         
-        // Channel validation
         if (!string.IsNullOrEmpty(request.Channel) &&
             !new[] { "WEB", "MOBILE", "POS", "OTHER" }.Contains(request.Channel.ToUpper()))
         {
@@ -264,7 +256,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             });
         }
         
-        // Location validation
         if (request.Location != null)
         {
             if (!string.IsNullOrEmpty(request.Location.Country) && 
@@ -288,7 +279,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 });
             }
             
-            // Проверка координат: либо оба, либо ни одного
             if ((request.Location.Latitude.HasValue && !request.Location.Longitude.HasValue) ||
                 (!request.Location.Latitude.HasValue && request.Location.Longitude.HasValue))
             {
