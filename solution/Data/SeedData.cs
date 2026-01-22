@@ -14,7 +14,7 @@ public static class SeedData
             {
                 Id = Guid.NewGuid(),
                 Email = "admin@mail.ru",
-                PasswordHash = "h8BTFZQUNVn1K8k9ZdWDPj1LYEWJLukTRXM08DgJKwPxr6AVCGH9tFsMr0MLkr5R", // 123123123aA!
+                PasswordHash = "jG7b7/IKnIxy2AC+7z3S50wXxGEsDT4l/5Lh2tLy2sUh3J/eI4znhTPUK5dhLf3g", // 123123123aA!
                 FullName = "Test Test",
                 Region = "RU-MOW",
                 Gender = "MALE",
