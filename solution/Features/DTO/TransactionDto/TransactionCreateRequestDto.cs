@@ -32,7 +32,7 @@ public class TransactionCreateRequestDto
     [StringLength(128)]
     public string? DeviceId { get; set; }
     
-    [RegularExpression("WEB|MOBILE|POS|OTHER")]
+    [RegularExpression("^(WEB|MOBILE|POS|OTHER)$")]
     public string? Channel { get; set; }
     
     public TransactionLocationDto? Location { get; set; }

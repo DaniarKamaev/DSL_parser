@@ -114,7 +114,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 }
                 else
                 {
-                    // Логируем правило с невалидным DSL (можно добавить в логгер)
                     Console.WriteLine($"Правило {rule.Name} (ID: {rule.Id}) имеет невалидный DSL: {string.Join(", ", parseResult.Errors.Select(e => e.Message))}");
                 }
             }
@@ -142,8 +141,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             Longitude = request.Location?.Longitude,
             Metadata = request.Metadata,
             CreatedAt = DateTime.UtcNow,
-            IsFraud = false,
-            Status = "PENDING"
+            IsFraud = false
         };
         
         var ruleResults = new List<TransactionRuleResult>();

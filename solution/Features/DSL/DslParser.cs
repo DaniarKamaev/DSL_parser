@@ -21,7 +21,8 @@ public class DslParser
         {
             SkipWhitespace();
             var expression = ParseExpression();
-            
+            SkipWhitespace();
+        
             if (_position < _input.Length)
             {
                 var near = GetNearText();
@@ -33,7 +34,7 @@ public class DslParser
                     Near = near
                 });
             }
-            
+        
             return new ParseResult
             {
                 Expression = expression,
@@ -58,7 +59,9 @@ public class DslParser
     private ExpressionNode ParseExpression()
     {
         var left = ParseTerm();
-        
+    
+        SkipWhitespace();
+    
         while (MatchToken("OR", StringComparison.OrdinalIgnoreCase))
         {
             SkipWhitespace();
@@ -70,14 +73,16 @@ public class DslParser
             };
             SkipWhitespace();
         }
-        
+    
         return left;
     }
     
     private ExpressionNode ParseTerm()
     {
         var left = ParseFactor();
-        
+    
+        SkipWhitespace();
+    
         while (MatchToken("AND", StringComparison.OrdinalIgnoreCase))
         {
             SkipWhitespace();
@@ -89,14 +94,14 @@ public class DslParser
             };
             SkipWhitespace();
         }
-        
+    
         return left;
     }
     
     private ExpressionNode ParseFactor()
     {
         SkipWhitespace();
-        
+    
         if (MatchToken("NOT", StringComparison.OrdinalIgnoreCase))
         {
             SkipWhitespace();
@@ -107,7 +112,7 @@ public class DslParser
                 Children = new List<ExpressionNode> { child }
             };
         }
-        
+    
         if (Peek() == '(')
         {
             Expect('(');
@@ -115,9 +120,10 @@ public class DslParser
             var expression = ParseExpression();
             SkipWhitespace();
             Expect(')');
+            SkipWhitespace();
             return expression;
         }
-        
+    
         return ParseComparison();
     }
     
@@ -125,12 +131,13 @@ public class DslParser
     {
         var field = ParseField();
         SkipWhitespace();
-        
+    
         var op = ParseOperator();
         SkipWhitespace();
-        
+    
         var value = ParseValue();
-        
+        SkipWhitespace();
+    
         return new ComparisonNode
         {
             Field = field,
@@ -144,27 +151,38 @@ public class DslParser
         var start = _position;
         var token = ReadIdentifier();
         
+    
         if (string.IsNullOrEmpty(token))
-            throw new ParseException("Ожидалось имя поля", _position, GetNearText());
-        
+            throw new ParseException("Ожидалось имя поля", start, GetNearText());
+    
         var normalizedToken = token.ToLowerInvariant();
-        
-        return normalizedToken switch
+    
+        try
         {
-            "amount" => Field.Amount,
-            "currency" => Field.Currency,
-            "merchantid" => Field.MerchantId,
-            "merchant.id" => Field.MerchantId,
-            "ipaddress" => Field.IpAddress,
-            "ip.address" => Field.IpAddress,
-            "deviceid" => Field.DeviceId,
-            "device.id" => Field.DeviceId,
-            "user.age" => Field.UserAge,
-            "user.region" => Field.UserRegion,
-            "userage" => Field.UserAge,
-            "userregion" => Field.UserRegion,
-            _ => throw new ParseException($"Неизвестное поле: {token}", start, GetNearText())
-        };
+            var field = normalizedToken switch
+            {
+                "amount" => Field.Amount,
+                "currency" => Field.Currency,
+                "merchantid" => Field.MerchantId,
+                "merchant.id" => Field.MerchantId,
+                "ipaddress" => Field.IpAddress,
+                "ip.address" => Field.IpAddress,
+                "deviceid" => Field.DeviceId,
+                "device.id" => Field.DeviceId,
+                "user.age" => Field.UserAge,
+                "user.region" => Field.UserRegion,
+                "userage" => Field.UserAge,
+                "userregion" => Field.UserRegion,
+                _ => throw new ParseException($"Неизвестное поле: {token}", start, GetNearText())
+            };
+        
+            return field;
+        }
+        catch (ParseException ex)
+        {
+            
+            throw;
+        }
     }
     
     private Operator ParseOperator()
@@ -190,12 +208,13 @@ public class DslParser
     private Value ParseValue()
     {
         SkipWhitespace();
-        
+    
         if (Peek() == '\'')
         {
             Expect('\'');
             var str = ReadUntil(ch => ch == '\'');
             Expect('\'');
+            SkipWhitespace();
             return new StringValue(str);
         }
         else
@@ -203,6 +222,7 @@ public class DslParser
             var numberStr = ReadNumber();
             if (decimal.TryParse(numberStr, out var number))
             {
+                SkipWhitespace();
                 return new NumberValue(number);
             }
             throw new ParseException($"Ожидалось число: {numberStr}", _position, GetNearText());
@@ -211,20 +231,25 @@ public class DslParser
     
     private bool MatchToken(string token, StringComparison comparison)
     {
+        
         if (_position + token.Length > _input.Length)
+        {
             return false;
-            
+        }
+        
         var substr = _input.Substring(_position, token.Length);
+        
         if (!substr.Equals(token, comparison))
             return false;
-            
+        
         if (_position + token.Length < _input.Length)
         {
             var nextChar = _input[_position + token.Length];
+            
             if (char.IsLetterOrDigit(nextChar))
                 return false;
         }
-        
+    
         _position += token.Length;
         return true;
     }
@@ -254,12 +279,30 @@ public class DslParser
     private string ReadIdentifier()
     {
         var start = _position;
-        while (_position < _input.Length && (char.IsLetterOrDigit(_input[_position]) || _input[_position] == '.'))
+    
+        while (_position < _input.Length)
         {
-            _position++;
-        }
+            var c = _input[_position];
         
-        return _input.Substring(start, _position - start);
+            if (char.IsLetterOrDigit(c) || c == '.')
+            {
+                _position++;
+            }
+            else
+            {
+                break;
+            }
+        }
+    
+        var result = _input.Substring(start, _position - start);
+    
+        if (result.StartsWith(".") || result.EndsWith(".") || result.Contains(".."))
+        {
+            _position = start;
+            return string.Empty;
+        }
+    
+        return result;
     }
     
     private string ReadUntil(Func<char, bool> stopCondition)
