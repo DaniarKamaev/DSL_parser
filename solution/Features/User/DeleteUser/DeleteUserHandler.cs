@@ -40,12 +40,13 @@ public class DeleteUserHandler : IRequestHandler<DeleteUserRequest, UserDto>
                     message: "Пользователь не найден",
                     code: "USER_NOT_FOUND",
                     traceId: traceId,
-                    path: path);
+                    path: path.ToString());
         
             if (!user.IsActive)
                 return null;
         
             user.IsActive = false;
+            user.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync(cancellationToken);
         
             return new UserDto
@@ -69,7 +70,8 @@ public class DeleteUserHandler : IRequestHandler<DeleteUserRequest, UserDto>
                 message: "Недостаточно прав для выполнения операции",
                 code: "FORBIDDEN",
                 traceId: traceId,
-                path: path);
+                timestamp: DateTime.UtcNow,
+                path: path.ToString());
         }
     }
 }

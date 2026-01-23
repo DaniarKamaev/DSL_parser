@@ -13,7 +13,7 @@ public class UsersHandler: IRequestHandler<UsersRequest, UsersResponse>
     private readonly AntifraudContext _db;
     private readonly IHttpContextAccessor  _httpContextAccessor;
     
-    public UsersHandler(AntifraudContext db,  IHttpContextAccessor httpContextAccessor)
+    public UsersHandler(AntifraudContext db, IHttpContextAccessor httpContextAccessor)
     {
         _db = db;
         _httpContextAccessor = httpContextAccessor;
@@ -26,9 +26,9 @@ public class UsersHandler: IRequestHandler<UsersRequest, UsersResponse>
         if (role != "ADMIN")
         {
             var traceId = Guid.NewGuid().ToString();
-            throw new CastomException(
-                code: "FORBIDDEN",
+            throw new ForbiddenException(
                 message: "Недостаточно прав для выполнения операции",
+                code: "FORBIDDEN",
                 traceId: traceId,
                 timestamp: DateTime.UtcNow,
                 path: "/api/v1/users"
@@ -38,13 +38,11 @@ public class UsersHandler: IRequestHandler<UsersRequest, UsersResponse>
         if (request.size < 1)
             throw new ArgumentException("Size must be greater than 0", nameof(request.size));
         
-        
-            
         if (request.size > 100)
             throw new ArgumentException("Size must be less than or equal to 100", nameof(request.size));
             
         if (request.page < 0)
-            throw new ArgumentException("Page must be greater than or equal to 0", nameof(request.page)); //TODO: Later
+            throw new ArgumentException("Page must be greater than or equal to 0", nameof(request.page));
 
         var query = _db.Users.AsQueryable();
 
@@ -52,7 +50,7 @@ public class UsersHandler: IRequestHandler<UsersRequest, UsersResponse>
         var skip = request.page * request.size;
         
         var items = await query
-            .OrderBy(u => u.Id)
+            .OrderBy(u => u.CreatedAt)
             .Skip(skip)
             .Take(request.size)
             .Select(u => new UserDto

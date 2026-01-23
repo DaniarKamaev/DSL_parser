@@ -1,4 +1,5 @@
 using csharp.Data;
+using csharp.Exceptions;
 using csharp.Features.Auth;
 using csharp.Features.DTO;
 using MediatR;
@@ -20,15 +21,27 @@ public class GetMyUserHandler : IRequestHandler<GetMyUserRequest, UserDto>
     public async Task<UserDto> Handle(GetMyUserRequest request, CancellationToken cancellationToken)
     {
         Guid userId = AuthHelper.GetCurrentUserId(_accessor);
-        
+    
         var user = await _db.Users
             .FirstOrDefaultAsync(x => x.Id == userId, cancellationToken);
 
         if (user == null)
-            throw new Exception("Not found");
-        
+            throw new NotFoundException(
+                message: "Пользователь не найден",
+                code: "USER_NOT_FOUND",
+                traceId: Guid.NewGuid().ToString(),
+                timestamp: DateTime.UtcNow,
+                path: "/api/v1/users/me"
+            );
+    
         if (!user.IsActive)
-            throw new Exception("Not active");
+            throw new UnauthorizedException(
+                code: "USER_INACTIVE",
+                message: "Пользователь деактивирован",
+                traceId: Guid.NewGuid().ToString(),
+                timestamp: DateTime.UtcNow,
+                path: "/api/v1/users/me"
+            );
 
         return new UserDto
         {
@@ -40,7 +53,7 @@ public class GetMyUserHandler : IRequestHandler<GetMyUserRequest, UserDto>
             Age = user.Age,
             MaritalStatus = user.MaritalStatus,
             Role = user.Role,
-            IsActive = true,
+            IsActive = user.IsActive,
             CreatedAt = user.CreatedAt,
             UpdatedAt = user.UpdatedAt,
         };

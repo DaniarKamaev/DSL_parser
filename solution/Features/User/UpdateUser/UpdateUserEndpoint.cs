@@ -10,63 +10,55 @@ public static class UpdateUserEndpoint
 {
     public static void UpdateUserMap(this IEndpointRouteBuilder app)
     {
-        app.MapPatch("/api/v1/users/me", async (
-            [FromBody] UpdateUserRequset requset,
+        app.MapPut("/api/v1/users/me", async (
+            [FromBody] UpdateUserRequset request,
             IMediator mediator,
             CancellationToken cancellationToken) =>
         {
-            var path = "/api/v1/fraud-rules";
+            var path = "/api/v1/users/me";
             try
             {
-                var response = await mediator.Send(requset, cancellationToken);
+                var response = await mediator.Send(request, cancellationToken);
                 return Results.Ok(response);
             }
-            catch (UnauthorizedAccessException ex)
+            catch (UnauthorizedException ex) when (ex.Code == "USER_INACTIVE")
             {
-                var error = new CustomErrorResponse(
-                    Code: "UNAUTHORIZED",
-                    Message: "Токен отсутствует или невалиден",
+                var error = new ApiErrorResponse(
+                    Code: ex.Code,
+                    Message: ex.Message,
+                    TraceId: ex.TraceId,
+                    Timestamp: ex.Timestamp,
+                    Path: path
+                );
+                return Results.Json(
+                    data: error,
+                    statusCode: StatusCodes.Status423Locked);
+            }
+            catch (NotFoundException ex)
+            {
+                var error = new ApiErrorResponse(
+                    Code: ex.Code,
+                    Message: ex.Message,
+                    TraceId: ex.TraceId,
+                    Timestamp: ex.Timestamp,
+                    Path: path
+                );
+                return Results.Json(
+                    data: error,
+                    statusCode: StatusCodes.Status404NotFound);
+            }
+            catch (Exception ex)
+            {
+                var error = new ApiErrorResponse(
+                    Code: "INTERNAL_SERVER_ERROR",
+                    Message: "Внутренняя ошибка сервера",
                     TraceId: Guid.NewGuid().ToString(),
                     Timestamp: DateTime.UtcNow,
                     Path: path
                 );
-
-                var options = new JsonSerializerOptions
-                {
-                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-                };
-
                 return Results.Json(
                     data: error,
-                    statusCode: StatusCodes.Status401Unauthorized,
-                    options: options);
-            }
-            catch (CastomException ex)
-            {
-                var errorResponse = new
-                {
-                    code = "FORBIDDEN",
-                    message = ex.Message,
-                    traceId = Guid.NewGuid().ToString(),
-                    timestamp = DateTime.UtcNow,
-                    path = path
-                };
-
-                var options = new JsonSerializerOptions
-                {
-                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-                };
-
-                return Results.Json(
-                    data: errorResponse,
-                    statusCode: StatusCodes.Status403Forbidden,
-                    options: options);
-            }
-            catch (Exception ex)
-            {
-                return Results.Problem(ex.Message);
+                    statusCode: StatusCodes.Status500InternalServerError);
             }
         })
         .RequireAuthorization();

@@ -26,22 +26,22 @@ public class UpdateUserHandler : IRequestHandler<UpdateUserRequset, UserDto>
             .FirstOrDefaultAsync(x => x.Id == userId, cancellationToken);
 
         if (user == null)
-            throw new Exception("No found");
+            throw new NotFoundException(
+                message: "Пользователь не найден",
+                code: "USER_NOT_FOUND",
+                traceId: Guid.NewGuid().ToString(),
+                timestamp: DateTime.UtcNow,
+                path: "/api/v1/users/me"
+            );
         
         if (!user.IsActive)
-            throw new Exception("User is not active");
-
-        if (user.Id == Guid.Empty)
-        {
-            var traceId = Guid.NewGuid().ToString();
-            throw new CastomException(
-                code: "FORBIDDEN",
-                message: "Недостаточно прав для выполнения операции",
-                traceId: traceId,
+            throw new UnauthorizedException(
+                code: "USER_INACTIVE",
+                message: "Пользователь деактивирован",
+                traceId: Guid.NewGuid().ToString(),
                 timestamp: DateTime.UtcNow,
-                path: "/api/v1/fraud-rules"
+                path: "/api/v1/users/me"
             );
-        }
 
         user.FullName = request.FullName;
         user.Age = request.Age;
@@ -55,7 +55,7 @@ public class UpdateUserHandler : IRequestHandler<UpdateUserRequset, UserDto>
         return new UserDto
         {
             Id = user.Id,
-            Email =  user.Email,
+            Email = user.Email,
             FullName = user.FullName,
             Region = user.Region,
             Gender = user.Gender,
