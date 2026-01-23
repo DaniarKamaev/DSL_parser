@@ -57,6 +57,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
         }
         else
         {
+            userId = currentUserId;
             if (request.UserId == Guid.Empty || request.UserId != currentUserId)
             {
                 throw new ForbiddenException(
@@ -66,7 +67,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                     path: "/api/v1/transactions"
                 );
             }
-            userId = currentUserId;
         }
         
         var user = await _db.Users
