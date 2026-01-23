@@ -3,36 +3,35 @@ using System.ComponentModel.DataAnnotations;
 namespace csharp.Features.DTO.TransactionDto;
 
 public class TransactionCreateRequestDto
-{
-    [Required]
+{ 
     public Guid UserId { get; set; }
     
-    [Required]
-    [Range(0.01, 999999999.99)]
+    [Required(ErrorMessage = "amount is required")]
+    [Range(0.01, 999999999.99, ErrorMessage = "amount must be >= 0.01 and <= 999999999.99")]
     public decimal Amount { get; set; }
     
-    [Required]
-    [StringLength(3)]
-    [RegularExpression("^[A-Z]{3}$")]
+    [Required(ErrorMessage = "currency is required")]
+    [StringLength(3, MinimumLength = 3, ErrorMessage = "currency must be 3 characters")]
+    [RegularExpression("^[A-Z]{3}$", ErrorMessage = "currency must be uppercase letters")]
     public string Currency { get; set; } = string.Empty;
     
-    [StringLength(64)]
+    [StringLength(64, ErrorMessage = "merchantId must not exceed 64 characters")]
     public string? MerchantId { get; set; }
     
-    [StringLength(4)]
-    [RegularExpression("^\\d{4}$")]
+    [StringLength(4, MinimumLength = 4, ErrorMessage = "merchantCategoryCode must be 4 characters")]
+    [RegularExpression(@"^\d{4}$", ErrorMessage = "merchantCategoryCode must be 4 digits")]
     public string? MerchantCategoryCode { get; set; }
     
-    [Required]
+    [Required(ErrorMessage = "timestamp is required")]
     public DateTime Timestamp { get; set; }
     
-    [StringLength(64)]
+    [StringLength(64, ErrorMessage = "ipAddress must not exceed 64 characters")]
     public string? IpAddress { get; set; }
     
-    [StringLength(128)]
+    [StringLength(128, ErrorMessage = "deviceId must not exceed 128 characters")]
     public string? DeviceId { get; set; }
     
-    [RegularExpression("^(WEB|MOBILE|POS|OTHER)$")]
+    [RegularExpression("^(WEB|MOBILE|POS|OTHER)$", ErrorMessage = "channel must be WEB, MOBILE, POS or OTHER")]
     public string? Channel { get; set; }
     
     public TransactionLocationDto? Location { get; set; }

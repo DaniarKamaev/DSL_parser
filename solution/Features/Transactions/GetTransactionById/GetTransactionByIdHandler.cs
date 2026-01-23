@@ -48,7 +48,7 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
         if (currentUserRole == "USER" && transaction.UserId != currentUserId)
         {
             throw new ForbiddenException(
-                message: "Нет доступа к чужой транзакции",
+                message: "Недостаточно прав",
                 code: "FORBIDDEN",
                 traceId: Guid.NewGuid().ToString(),
                 path: $"/api/v1/transactions/{request.Id}"
@@ -61,8 +61,8 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
         if (user == null)
         {
             throw new NotFoundException(
-                message: "Пользователь транзакции не найден",
-                code: "USER_NOT_FOUND",
+                message: "Пользователь не найден",
+                code: "NOT_FOUND",
                 traceId: Guid.NewGuid().ToString(),
                 path: $"/api/v1/transactions/{request.Id}"
             );
@@ -74,24 +74,14 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             .ThenBy(r => r.Id)
             .ToListAsync(cancellationToken);
         
-        var ruleResults = transaction.TransactionRuleResults?
-            .Select(rr => new FraudRuleEvaluationResultDto
-            {
-                RuleId = rr.RuleId,
-                RuleName = rr.Rule?.Name ?? "Unknown",
-                Priority = rr.Rule?.Priority ?? 0,
-                Enabled = rr.Rule?.Enabled ?? false,
-                Matched = rr.Matched,
-                Description = rr.Description
-            })
-            .ToList() ?? new List<FraudRuleEvaluationResultDto>();
+        var ruleResults = new List<FraudRuleEvaluationResultDto>();
         
         foreach (var rule in activeRules)
         {
             var savedResult = transaction.TransactionRuleResults?
                 .FirstOrDefault(rr => rr.RuleId == rule.Id);
             
-            if (savedResult != null)
+            if (savedResult != null && savedResult.Rule != null)
             {
                 ruleResults.Add(new FraudRuleEvaluationResultDto
                 {
@@ -101,7 +91,7 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
                     Enabled = rule.Enabled,
                     Matched = savedResult.Matched,
                     Description = savedResult.Description ?? 
-                        $"Правило '{rule.Name}': {rule.DslExpression}"
+                        $"Правило '{rule.Name}'"
                 });
             }
             else

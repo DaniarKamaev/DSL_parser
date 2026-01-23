@@ -44,7 +44,8 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             validationErrors.Add(new FieldError
             {
                 Field = "items",
-                Issue = "Массив items не может быть пустым"
+                Issue = "массив не может быть пустым",
+                RejectedValue = request.Items
             });
         }
         
@@ -53,7 +54,8 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             validationErrors.Add(new FieldError
             {
                 Field = "items",
-                Issue = "Максимальный размер батча - 500 элементов"
+                Issue = "максимальный размер батча - 500 элементов",
+                RejectedValue = request.Items.Count
             });
         }
         
@@ -68,6 +70,7 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         {
             try
             {
+                // Создаем новую область для каждой транзакции для изоляции
                 using var scope = _scopeFactory.CreateScope();
                 var scopedDb = scope.ServiceProvider.GetRequiredService<AntifraudContext>();
                 
@@ -107,8 +110,7 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                         Message = "Внутренняя ошибка сервера",
                         TraceId = Guid.NewGuid().ToString(),
                         Timestamp = DateTime.UtcNow,
-                        Path = "/api/v1/transactions/batch",
-                        Details = new { index = i }
+                        Path = "/api/v1/transactions/batch"
                     }
                 });
             }
@@ -128,6 +130,13 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         AntifraudContext db,
         CancellationToken cancellationToken)
     {
+        // Валидация полей
+        var validationErrors = ValidateTransactionRequest(item, index);
+        if (validationErrors.Any())
+        {
+            throw new ValidationException($"Элемент {index}: Ошибка валидации полей", validationErrors);
+        }
+        
         Guid userId;
         if (currentUserRole == "ADMIN")
         {
@@ -140,21 +149,32 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             }
             userId = item.UserId;
         }
-        else
+        else // USER
         {
+            // USER игнорирует userId из запроса
             userId = currentUserId;
         }
         
         var user = await db.Users
-            .FirstOrDefaultAsync(u => u.Id == userId && u.IsActive, cancellationToken);
+            .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
         
         if (user == null)
         {
             throw new NotFoundException(
-                message: $"Элемент {index}: Пользователь не найден или деактивирован",
-                code: "USER_NOT_FOUND",
+                message: $"Элемент {index}: Пользователь не найден",
+                code: "NOT_FOUND",
                 traceId: Guid.NewGuid().ToString(),
-                path: $"/api/v1/transactions/batch?index={index}"
+                path: $"/api/v1/transactions/batch"
+            );
+        }
+        
+        if (!user.IsActive)
+        {
+            throw new ForbiddenException(
+                message: $"Элемент {index}: Пользователь деактивирован",
+                code: "FORBIDDEN",
+                traceId: Guid.NewGuid().ToString(),
+                path: $"/api/v1/transactions/batch"
             );
         }
         
@@ -192,23 +212,52 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         
         foreach (var rule in activeRules)
         {
-            var result = _ruleEvaluator.EvaluateRule(rule, transaction, user);
-            
-            var ruleResult = new csharp.Models.TransactionRuleResult
+            try
             {
-                Id = Guid.NewGuid(),
-                TransactionId = transaction.Id,
-                RuleId = rule.Id,
-                Matched = result.Matched,
-                Description = result.Description,
-                CreatedAt = DateTime.UtcNow
-            };
-            
-            ruleResults.Add(ruleResult);
-            dtoRuleResults.Add(result);
-            
-            if (result.Matched)
-                isFraud = true;
+                var result = _ruleEvaluator.EvaluateRule(rule, transaction, user);
+                
+                var ruleResult = new csharp.Models.TransactionRuleResult
+                {
+                    Id = Guid.NewGuid(),
+                    TransactionId = transaction.Id,
+                    RuleId = rule.Id,
+                    Matched = result.Matched,
+                    Description = result.Description,
+                    CreatedAt = DateTime.UtcNow
+                };
+                
+                ruleResults.Add(ruleResult);
+                dtoRuleResults.Add(result);
+                
+                if (result.Matched)
+                    isFraud = true;
+            }
+            catch (Exception ex)
+            {
+                var errorResult = new FraudRuleEvaluationResultDto
+                {
+                    RuleId = rule.Id,
+                    RuleName = rule.Name,
+                    Priority = rule.Priority,
+                    Enabled = rule.Enabled,
+                    Matched = false,
+                    Description = $"Ошибка при вычислении правила: {ex.Message}"
+                };
+                
+                dtoRuleResults.Add(errorResult);
+                
+                var ruleResult = new csharp.Models.TransactionRuleResult
+                {
+                    Id = Guid.NewGuid(),
+                    TransactionId = transaction.Id,
+                    RuleId = rule.Id,
+                    Matched = false,
+                    Description = errorResult.Description,
+                    CreatedAt = DateTime.UtcNow
+                };
+                
+                ruleResults.Add(ruleResult);
+            }
         }
         
         transaction.Status = isFraud ? "DECLINED" : "APPROVED";
@@ -234,6 +283,44 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             Transaction = MapToDto(transaction),
             RuleResults = dtoRuleResults
         };
+    }
+    
+    private List<FieldError> ValidateTransactionRequest(TransactionCreateRequestDto request, int index)
+    {
+        var errors = new List<FieldError>();
+        
+        if (request.Amount < 0.01m || request.Amount > 999999999.99m)
+        {
+            errors.Add(new FieldError
+            {
+                Field = $"items[{index}].amount",
+                Issue = "must be >= 0.01 and <= 999999999.99",
+                RejectedValue = request.Amount
+            });
+        }
+        
+        if (string.IsNullOrWhiteSpace(request.Currency) || 
+            !System.Text.RegularExpressions.Regex.IsMatch(request.Currency, "^[A-Z]{3}$"))
+        {
+            errors.Add(new FieldError
+            {
+                Field = $"items[{index}].currency",
+                Issue = "must be a valid ISO 4217 currency code (3 uppercase letters)",
+                RejectedValue = request.Currency
+            });
+        }
+        
+        if (request.Timestamp > DateTime.UtcNow.AddMinutes(5))
+        {
+            errors.Add(new FieldError
+            {
+                Field = $"items[{index}].timestamp",
+                Issue = "must not be more than 5 minutes in the future",
+                RejectedValue = request.Timestamp
+            });
+        }
+        
+        return errors;
     }
     
     private TransactionDto MapToDto(csharp.Models.Transaction transaction)
@@ -276,8 +363,8 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                 Message = validationEx.Message,
                 TraceId = Guid.NewGuid().ToString(),
                 Timestamp = DateTime.UtcNow,
-                Path = $"/api/v1/transactions/batch?index={index}",
-                Details = new { fieldErrors = validationEx.Errors }
+                Path = "/api/v1/transactions/batch",
+                Details = new { index = index }
             },
             ForbiddenException forbiddenEx => new ApiErrorDto
             {
@@ -285,7 +372,8 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                 Message = forbiddenEx.Message,
                 TraceId = forbiddenEx.TraceId,
                 Timestamp = forbiddenEx.Timestamp,
-                Path = forbiddenEx.Path
+                Path = forbiddenEx.Path,
+                Details = new { index = index }
             },
             NotFoundException notFoundEx => new ApiErrorDto
             {
@@ -293,7 +381,8 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                 Message = notFoundEx.Message,
                 TraceId = notFoundEx.TraceId,
                 Timestamp = notFoundEx.Timestamp,
-                Path = notFoundEx.Path
+                Path = notFoundEx.Path,
+                Details = new { index = index }
             },
             BadRequestException badRequestEx => new ApiErrorDto
             {
@@ -301,7 +390,8 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                 Message = badRequestEx.Message,
                 TraceId = badRequestEx.TraceId,
                 Timestamp = badRequestEx.Timestamp,
-                Path = badRequestEx.Path
+                Path = badRequestEx.Path,
+                Details = new { index = index }
             },
             _ => new ApiErrorDto
             {
@@ -309,7 +399,8 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                 Message = "Внутренняя ошибка сервера",
                 TraceId = Guid.NewGuid().ToString(),
                 Timestamp = DateTime.UtcNow,
-                Path = $"/api/v1/transactions/batch?index={index}"
+                Path = "/api/v1/transactions/batch",
+                Details = new { index = index }
             }
         };
     }

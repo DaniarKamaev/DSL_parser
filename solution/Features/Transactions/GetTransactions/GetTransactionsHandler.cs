@@ -32,7 +32,8 @@ public class GetTransactionsHandler : IRequestHandler<GetTransactionsRequest, Pa
             validationErrors.Add(new FieldError
             {
                 Field = "page",
-                Issue = "Номер страницы должен быть неотрицательным"
+                Issue = "must be >= 0",
+                RejectedValue = request.Page
             });
         }
         
@@ -41,7 +42,8 @@ public class GetTransactionsHandler : IRequestHandler<GetTransactionsRequest, Pa
             validationErrors.Add(new FieldError
             {
                 Field = "size",
-                Issue = "Размер страницы должен быть от 1 до 100"
+                Issue = "must be between 1 and 100",
+                RejectedValue = request.Size
             });
         }
         
@@ -50,7 +52,8 @@ public class GetTransactionsHandler : IRequestHandler<GetTransactionsRequest, Pa
             validationErrors.Add(new FieldError
             {
                 Field = "from",
-                Issue = "Дата 'from' должна быть раньше даты 'to'"
+                Issue = "must be before 'to'",
+                RejectedValue = request.From
             });
         }
         
@@ -59,7 +62,8 @@ public class GetTransactionsHandler : IRequestHandler<GetTransactionsRequest, Pa
             validationErrors.Add(new FieldError
             {
                 Field = "status",
-                Issue = "Статус должен быть APPROVED или DECLINED"
+                Issue = "must be 'APPROVED' or 'DECLINED'",
+                RejectedValue = request.Status
             });
         }
         
@@ -73,20 +77,24 @@ public class GetTransactionsHandler : IRequestHandler<GetTransactionsRequest, Pa
         if (currentUserRole == "USER")
         {
             query = query.Where(t => t.UserId == currentUserId);
-    
+            
             if (request.UserId.HasValue && request.UserId.Value != currentUserId)
             {
                 throw new ForbiddenException(
-                    message: "USER не может фильтровать по userId других пользователей",
+                    message: "Недостаточно прав",
                     code: "FORBIDDEN",
                     traceId: Guid.NewGuid().ToString(),
                     path: "/api/v1/transactions"
                 );
             }
         }
-        else if (currentUserRole == "ADMIN" && request.UserId.HasValue)
+        else if (currentUserRole == "ADMIN")
         {
-            query = query.Where(t => t.UserId == request.UserId.Value);
+            // ADMIN может фильтровать по любому userId
+            if (request.UserId.HasValue)
+            {
+                query = query.Where(t => t.UserId == request.UserId.Value);
+            }
         }
         
         if (!string.IsNullOrEmpty(request.Status))

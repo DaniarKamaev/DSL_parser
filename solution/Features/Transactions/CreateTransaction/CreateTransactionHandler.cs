@@ -58,15 +58,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
         else
         {
             userId = currentUserId;
-            if (request.UserId == Guid.Empty || request.UserId != currentUserId)
-            {
-                throw new ForbiddenException(
-                    message: "USER может создавать транзакции только для себя",
-                    code: "FORBIDDEN",
-                    traceId: Guid.NewGuid().ToString(),
-                    path: "/api/v1/transactions"
-                );
-            }
         }
         
         var user = await _db.Users
@@ -76,7 +67,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
         {
             throw new NotFoundException(
                 message: "Пользователь не найден",
-                code: "USER_NOT_FOUND",
+                code: "NOT_FOUND",
                 traceId: Guid.NewGuid().ToString(),
                 path: "/api/v1/transactions"
             );
@@ -97,31 +88,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             .OrderBy(r => r.Priority)
             .ThenBy(r => r.Id)
             .ToListAsync(cancellationToken);
-        
-        var validRules = new List<FraudRule>();
-        var dslParserFactory = _serviceProvider.GetRequiredService<Func<string, DslParser>>();
-        
-        foreach (var rule in activeRules)
-        {
-            try
-            {
-                var parser = dslParserFactory(rule.DslExpression);
-                var parseResult = parser.Parse();
-                
-                if (parseResult.IsValid && parseResult.Expression != null)
-                {
-                    validRules.Add(rule);
-                }
-                else
-                {
-                    Console.WriteLine($"Правило {rule.Name} (ID: {rule.Id}) имеет невалидный DSL: {string.Join(", ", parseResult.Errors.Select(e => e.Message))}");
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Ошибка при проверке DSL правила {rule.Name}: {ex.Message}");
-            }
-        }
         
         var transaction = new Transaction
         {
@@ -148,38 +114,54 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
         var dtoRuleResults = new List<FraudRuleEvaluationResultDto>();
         bool isFraud = false;
         
-        foreach (var rule in validRules)
+        foreach (var rule in activeRules)
         {
-            var result = _ruleEvaluator.EvaluateRule(rule, transaction, user);
-            
-            var ruleResult = new TransactionRuleResult
+            try
             {
-                Id = Guid.NewGuid(),
-                TransactionId = transaction.Id,
-                RuleId = rule.Id,
-                Matched = result.Matched,
-                Description = result.Description,
-                CreatedAt = DateTime.UtcNow
-            };
-            
-            ruleResults.Add(ruleResult);
-            dtoRuleResults.Add(result);
-            
-            if (result.Matched)
-                isFraud = true;
-        }
-        
-        foreach (var rule in activeRules.Except(validRules))
-        {
-            dtoRuleResults.Add(new FraudRuleEvaluationResultDto
+                var result = _ruleEvaluator.EvaluateRule(rule, transaction, user);
+                
+                var ruleResult = new TransactionRuleResult
+                {
+                    Id = Guid.NewGuid(),
+                    TransactionId = transaction.Id,
+                    RuleId = rule.Id,
+                    Matched = result.Matched,
+                    Description = result.Description,
+                    CreatedAt = DateTime.UtcNow
+                };
+                
+                ruleResults.Add(ruleResult);
+                dtoRuleResults.Add(result);
+                
+                if (result.Matched)
+                    isFraud = true;
+            }
+            catch (Exception ex)
             {
-                RuleId = rule.Id,
-                RuleName = rule.Name,
-                Priority = rule.Priority,
-                Enabled = rule.Enabled,
-                Matched = false,
-                Description = $"Правило пропущено из-за невалидного DSL выражения"
-            });
+                var errorResult = new FraudRuleEvaluationResultDto
+                {
+                    RuleId = rule.Id,
+                    RuleName = rule.Name,
+                    Priority = rule.Priority,
+                    Enabled = rule.Enabled,
+                    Matched = false,
+                    Description = $"Ошибка при вычислении правила: {ex.Message}"
+                };
+                
+                dtoRuleResults.Add(errorResult);
+                
+                var ruleResult = new TransactionRuleResult
+                {
+                    Id = Guid.NewGuid(),
+                    TransactionId = transaction.Id,
+                    RuleId = rule.Id,
+                    Matched = false,
+                    Description = errorResult.Description,
+                    CreatedAt = DateTime.UtcNow
+                };
+                
+                ruleResults.Add(ruleResult);
+            }
         }
         
         transaction.Status = isFraud ? "DECLINED" : "APPROVED";
@@ -197,9 +179,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
         catch (Exception ex)
         {
             await dbTransaction.RollbackAsync(cancellationToken);
-            // app.ServiceProvider.GetRequiredService<ILogger<Program>>()
-            //     .LogError(ex, "Error saving transaction");
-            throw;
+            throw new Exception($"Ошибка сохранения транзакции: {ex.Message}", ex);
         }
         
         return new TransactionDecisionDto
@@ -218,7 +198,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             errors.Add(new FieldError
             {
                 Field = "amount",
-                Issue = "Сумма должна быть от 0.01 до 999999999.99",
+                Issue = "must be >= 0.01 and <= 999999999.99",
                 RejectedValue = request.Amount
             });
         }
@@ -229,7 +209,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             errors.Add(new FieldError
             {
                 Field = "currency",
-                Issue = "Код валюты должен состоять из 3 заглавных букв (ISO 4217)",
+                Issue = "must be a valid ISO 4217 currency code (3 uppercase letters)",
                 RejectedValue = request.Currency
             });
         }
@@ -239,7 +219,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             errors.Add(new FieldError
             {
                 Field = "timestamp",
-                Issue = "Время операции не может быть более чем на 5 минут в будущем",
+                Issue = "must not be more than 5 minutes in the future",
                 RejectedValue = request.Timestamp
             });
         }
@@ -249,7 +229,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             errors.Add(new FieldError
             {
                 Field = "merchantId",
-                Issue = "Идентификатор магазина не должен превышать 64 символа",
+                Issue = "must not exceed 64 characters",
                 RejectedValue = request.MerchantId
             });
         }
@@ -260,7 +240,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             errors.Add(new FieldError
             {
                 Field = "merchantCategoryCode",
-                Issue = "MCC-код должен состоять из 4 цифр",
+                Issue = "must be 4 digits",
                 RejectedValue = request.MerchantCategoryCode
             });
         }
@@ -270,7 +250,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             errors.Add(new FieldError
             {
                 Field = "ipAddress",
-                Issue = "IP-адрес не должен превышать 64 символа",
+                Issue = "must not exceed 64 characters",
                 RejectedValue = request.IpAddress
             });
         }
@@ -280,20 +260,27 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             errors.Add(new FieldError
             {
                 Field = "deviceId",
-                Issue = "Идентификатор устройства не должен превышать 128 символов",
+                Issue = "must not exceed 128 characters",
                 RejectedValue = request.DeviceId
             });
         }
         
-        if (!string.IsNullOrEmpty(request.Channel) &&
-            !new[] { "WEB", "MOBILE", "POS", "OTHER" }.Contains(request.Channel.ToUpper()))
+        if (!string.IsNullOrEmpty(request.Channel))
         {
-            errors.Add(new FieldError
+            var upperChannel = request.Channel.ToUpper();
+            if (!new[] { "WEB", "MOBILE", "POS", "OTHER" }.Contains(upperChannel))
             {
-                Field = "channel",
-                Issue = "Канал должен быть одним из: WEB, MOBILE, POS, OTHER",
-                RejectedValue = request.Channel
-            });
+                errors.Add(new FieldError
+                {
+                    Field = "channel",
+                    Issue = "must be one of: WEB, MOBILE, POS, OTHER",
+                    RejectedValue = request.Channel
+                });
+            }
+            else
+            {
+                request.Channel = upperChannel;
+            }
         }
         
         if (request.Location != null)
@@ -304,7 +291,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 errors.Add(new FieldError
                 {
                     Field = "location.country",
-                    Issue = "Код страны должен состоять из 2 заглавных букв (ISO 3166-1 alpha-2)",
+                    Issue = "must be a valid ISO 3166-1 alpha-2 country code (2 uppercase letters)",
                     RejectedValue = request.Location.Country
                 });
             }
@@ -314,7 +301,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 errors.Add(new FieldError
                 {
                     Field = "location.city",
-                    Issue = "Название города не должно превышать 128 символов",
+                    Issue = "must not exceed 128 characters",
                     RejectedValue = request.Location.City
                 });
             }
@@ -325,7 +312,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 errors.Add(new FieldError
                 {
                     Field = "location",
-                    Issue = "Широта и долгота должны быть указаны вместе",
+                    Issue = "latitude and longitude must be specified together",
                     RejectedValue = request.Location
                 });
             }
@@ -336,7 +323,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 errors.Add(new FieldError
                 {
                     Field = "location.latitude",
-                    Issue = "Широта должна быть в диапазоне от -90 до 90",
+                    Issue = "must be between -90 and 90",
                     RejectedValue = request.Location.Latitude
                 });
             }
@@ -347,7 +334,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 errors.Add(new FieldError
                 {
                     Field = "location.longitude",
-                    Issue = "Долгота должна быть в диапазоне от -180 до 180",
+                    Issue = "must be between -180 and 180",
                     RejectedValue = request.Location.Longitude
                 });
             }

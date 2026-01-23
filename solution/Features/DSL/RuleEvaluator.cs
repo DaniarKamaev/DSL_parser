@@ -25,7 +25,7 @@ public class RuleEvaluator
             Priority = rule.Priority,
             Enabled = rule.Enabled,
             Matched = false,
-            Description = "Ошибка при вычислении правила"
+            Description = $"{rule.DslExpression}, правило не сработало"
         };
         
         try
@@ -42,7 +42,7 @@ public class RuleEvaluator
             
             if (!parseResult.IsValid || parseResult.Expression == null)
             {
-                result.Description = $"Невалидное выражение DSL: {string.Join("; ", parseResult.Errors.Select(e => e.Message))}";
+                result.Description = "Выражение содержит ошибки";
                 return result;
             }
             
@@ -55,30 +55,15 @@ public class RuleEvaluator
             var matched = parseResult.Expression.Evaluate(context);
             result.Matched = matched;
             
-            result.Description = GenerateDescription(rule, matched, parseResult.Errors);
+            result.Description = matched 
+                ? $"{rule.DslExpression}, правило сработало"
+                : $"{rule.DslExpression}, правило не сработало";
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            result.Description = $"Ошибка вычисления: {ex.Message}";
+            result.Description = "Ошибка при вычислении правила";
         }
         
         return result;
-    }
-    
-    private string GenerateDescription(FraudRule rule, bool matched, List<DslError> errors)
-    {
-        if (errors.Any())
-        {
-            return $"Правило '{rule.Name}' имеет ошибки DSL: {string.Join(", ", errors.Select(e => e.Message))}";
-        }
-        
-        if (matched)
-        {
-            return $"Правило '{rule.Name}' сработало. Выражение: {rule.DslExpression}";
-        }
-        else
-        {
-            return $"Правило '{rule.Name}' не сработало. Выражение: {rule.DslExpression}";
-        }
     }
 }

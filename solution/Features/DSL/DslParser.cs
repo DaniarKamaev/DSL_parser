@@ -129,14 +129,25 @@ public class DslParser
     
     private ComparisonNode ParseComparison()
     {
+        Console.WriteLine($"DEBUG ParseComparison: START at position {_position}");
+    
         var field = ParseField();
+        Console.WriteLine($"DEBUG ParseComparison: field={field} at position {_position}");
+    
         SkipWhitespace();
+        Console.WriteLine($"DEBUG ParseComparison: after field whitespace, position={_position}");
     
         var op = ParseOperator();
+        Console.WriteLine($"DEBUG ParseComparison: operator={op} at position {_position}");
+    
         SkipWhitespace();
+        Console.WriteLine($"DEBUG ParseComparison: before value, position={_position}");
     
         var value = ParseValue();
+        Console.WriteLine($"DEBUG ParseComparison: value={value} at position {_position}");
+    
         SkipWhitespace();
+        Console.WriteLine($"DEBUG ParseComparison: END at position {_position}");
     
         return new ComparisonNode
         {
@@ -150,12 +161,14 @@ public class DslParser
     {
         var start = _position;
         var token = ReadIdentifier();
-        
+    
+        Console.WriteLine($"DEBUG ParseField: token='{token}', position={start}");
     
         if (string.IsNullOrEmpty(token))
             throw new ParseException("Ожидалось имя поля", start, GetNearText());
     
         var normalizedToken = token.ToLowerInvariant();
+        Console.WriteLine($"DEBUG ParseField: normalizedToken='{normalizedToken}'");
     
         try
         {
@@ -180,7 +193,6 @@ public class DslParser
         }
         catch (ParseException ex)
         {
-            
             throw;
         }
     }
@@ -189,11 +201,11 @@ public class DslParser
     {
         var start = _position;
         var token = ReadOperator();
-        
+    
         if (string.IsNullOrEmpty(token))
             throw new ParseException("Ожидался оператор сравнения", start, GetNearText());
-        
-        return token switch
+    
+        var op = token switch
         {
             ">" => Operator.GreaterThan,
             ">=" => Operator.GreaterThanOrEqual,
@@ -203,6 +215,8 @@ public class DslParser
             "!=" => Operator.NotEqual,
             _ => throw new ParseException($"Неизвестный оператор: {token}", start, GetNearText())
         };
+    
+        return op;
     }
     
     private Value ParseValue()
@@ -220,32 +234,32 @@ public class DslParser
         else
         {
             var numberStr = ReadNumber();
+        
             if (decimal.TryParse(numberStr, out var number))
             {
                 SkipWhitespace();
                 return new NumberValue(number);
             }
+        
             throw new ParseException($"Ожидалось число: {numberStr}", _position, GetNearText());
         }
     }
     
     private bool MatchToken(string token, StringComparison comparison)
     {
-        
         if (_position + token.Length > _input.Length)
         {
             return false;
         }
         
         var substr = _input.Substring(_position, token.Length);
-        
+    
         if (!substr.Equals(token, comparison))
             return false;
         
         if (_position + token.Length < _input.Length)
         {
             var nextChar = _input[_position + token.Length];
-            
             if (char.IsLetterOrDigit(nextChar))
                 return false;
         }
