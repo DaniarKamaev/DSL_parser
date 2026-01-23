@@ -3,7 +3,6 @@ using csharp.Features.Auth;
 using csharp.Features.DSL;
 using csharp.Features.DTO.DslDto;
 using MediatR;
-using System.Text.RegularExpressions;
 using csharp.Features.DTO.ApiErrorDto;
 using csharp.Features.FraudRules.CreateFraudRule;
 
@@ -39,7 +38,7 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
             throw new ValidationException("Ошибка валидации полей", validationErrors);
         }
         
-        var result = GetRealValidationResult(request.DslExpression);
+        var result = GetValidationResult(request.DslExpression);
         
         return Task.FromResult(result);
     }
@@ -69,7 +68,7 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
         return errors;
     }
     
-    private DslValidateResponseDto GetRealValidationResult(string dslExpression)
+    private DslValidateResponseDto GetValidationResult(string dslExpression)
     {
         try
         {
@@ -77,7 +76,7 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
             var parser = dslParserFactory(dslExpression);
             var parseResult = parser.Parse();
             
-            return new DslValidateResponseDto
+            var response = new DslValidateResponseDto
             {
                 IsValid = parseResult.IsValid,
                 NormalizedExpression = parseResult.IsValid ? parseResult.NormalizedExpression : null,
@@ -89,6 +88,8 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
                     Near = e.Near
                 }).ToList()
             };
+            
+            return response;
         }
         catch (Exception ex)
         {

@@ -3,6 +3,8 @@ using csharp.Exceptions;
 using csharp.Features.Auth;
 using csharp.Features.DSL;
 using csharp.Features.DTO.ApiErrorDto;
+using csharp.Features.DTO.DslDto;
+using csharp.Models;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -30,55 +32,17 @@ public class CreateFraudRuleHandler : IRequestHandler<CreateFraudRuleRequest, Fr
         if (userRole != "ADMIN")
         {
             throw new ForbiddenException(
-                message: "Недостаточно прав для создания правила",
+                message: "Недостаточно прав для создания правил фрода",
                 code: "FORBIDDEN",
                 traceId: Guid.NewGuid().ToString(),
                 path: "/api/v1/fraud-rules"
             );
         }
         
-        var validationErrors = new List<FieldError>();
-        
-        if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length < 3 || request.Name.Length > 120)
-        {
-            validationErrors.Add(new FieldError
-            {
-                Field = "name",
-                Issue = "Название должно быть от 3 до 120 символов"
-            });
-        }
-        
-        if (request.Description?.Length > 500)
-        {
-            validationErrors.Add(new FieldError
-            {
-                Field = "description",
-                Issue = "Описание должно быть не более 500 символов"
-            });
-        }
-        
-        if (string.IsNullOrWhiteSpace(request.DslExpression) || 
-            request.DslExpression.Length < 3 || request.DslExpression.Length > 2000)
-        {
-            validationErrors.Add(new FieldError
-            {
-                Field = "dslExpression",
-                Issue = "Выражение DSL должно быть от 3 до 2000 символов"
-            });
-        }
-        
-        if (request.Priority < 1)
-        {
-            validationErrors.Add(new FieldError
-            {
-                Field = "priority",
-                Issue = "Приоритет должен быть не менее 1"
-            });
-        }
-        
+        var validationErrors = ValidateFraudRuleRequest(request);
         if (validationErrors.Any())
         {
-            throw new ValidationException("Ошибка валидации полей", validationErrors);
+            throw new ValidationException("Ошибка валидации полей правила", validationErrors);
         }
         
         var existingRule = await _db.FraudRules
@@ -91,26 +55,23 @@ public class CreateFraudRuleHandler : IRequestHandler<CreateFraudRuleRequest, Fr
                 code: "RULE_NAME_ALREADY_EXISTS",
                 traceId: Guid.NewGuid().ToString(),
                 path: "/api/v1/fraud-rules"
+                //details: new { name = request.Name }
             );
         }
         
-        try
+        var dslValidationResult = ValidateDslExpression(request.DslExpression);
+        if (!dslValidationResult.IsValid)
         {
-            var dslParserFactory = _serviceProvider.GetRequiredService<Func<string, DslParser>>();
-            var parser = dslParserFactory(request.DslExpression);
-            var parseResult = parser.Parse();
-            
-            if (!parseResult.IsValid)
-            {
-                // TODO: Лшгирование
-            }
-        }
-        catch (Exception)
-        {
-            // TODO: Добавить че нибудь
+            throw new ValidationException("Невалидное выражение DSL", 
+                dslValidationResult.Errors.Select(e => new FieldError
+                {
+                    Field = "dslExpression",
+                    Issue = e.Message,
+                    RejectedValue = request.DslExpression
+                }).ToList());
         }
         
-        var rule = new Models.FraudRule
+        var fraudRule = new FraudRule
         {
             Id = Guid.NewGuid(),
             Name = request.Name,
@@ -122,19 +83,110 @@ public class CreateFraudRuleHandler : IRequestHandler<CreateFraudRuleRequest, Fr
             UpdatedAt = DateTime.UtcNow
         };
         
-        await _db.FraudRules.AddAsync(rule, cancellationToken);
+        await _db.FraudRules.AddAsync(fraudRule, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         
+        return MapToDto(fraudRule);
+    }
+    
+    private List<FieldError> ValidateFraudRuleRequest(CreateFraudRuleRequest request)
+    {
+        var errors = new List<FieldError>();
+        
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            errors.Add(new FieldError
+            {
+                Field = "name",
+                Issue = "Название правила обязательно"
+            });
+        }
+        else if (request.Name.Length < 3 || request.Name.Length > 120)
+        {
+            errors.Add(new FieldError
+            {
+                Field = "name",
+                Issue = "Название правила должно быть от 3 до 120 символов",
+                RejectedValue = request.Name
+            });
+        }
+        
+        if (string.IsNullOrWhiteSpace(request.DslExpression))
+        {
+            errors.Add(new FieldError
+            {
+                Field = "dslExpression",
+                Issue = "Выражение DSL обязательно"
+            });
+        }
+        else if (request.DslExpression.Length < 3 || request.DslExpression.Length > 2000)
+        {
+            errors.Add(new FieldError
+            {
+                Field = "dslExpression",
+                Issue = "Выражение DSL должно быть от 3 до 2000 символов",
+                RejectedValue = request.DslExpression
+            });
+        }
+        
+        if (request.Description?.Length > 500)
+        {
+            errors.Add(new FieldError
+            {
+                Field = "description",
+                Issue = "Описание не должно превышать 500 символов",
+                RejectedValue = request.Description
+            });
+        }
+        
+        if (request.Priority < 1)
+        {
+            errors.Add(new FieldError
+            {
+                Field = "priority",
+                Issue = "Приоритет должен быть >= 1",
+                RejectedValue = request.Priority
+            });
+        }
+        
+        return errors;
+    }
+    
+    private (bool IsValid, List<DslError> Errors) ValidateDslExpression(string dslExpression)
+    {
+        try
+        {
+            var dslParserFactory = _serviceProvider.GetRequiredService<Func<string, DslParser>>();
+            var parser = dslParserFactory(dslExpression);
+            var parseResult = parser.Parse();
+            
+            return (parseResult.IsValid, parseResult.Errors);
+        }
+        catch (Exception ex)
+        {
+            return (false, new List<DslError>
+            {
+                new DslError
+                {
+                    Code = "DSL_PARSE_ERROR",
+                    Message = $"Ошибка при парсинге выражения: {ex.Message}"
+                }
+            });
+        }
+    }
+    
+    private FraudRuleDto MapToDto(FraudRule fraudRule)
+    {
         return new FraudRuleDto
         {
-            Id = rule.Id,
-            Name = rule.Name,
-            Description = rule.Description,
-            DslExpression = rule.DslExpression,
-            Enabled = rule.Enabled,
-            Priority = rule.Priority,
-            CreatedAt = rule.CreatedAt,
-            UpdatedAt = rule.UpdatedAt
+            Id = fraudRule.Id,
+            Name = fraudRule.Name,
+            Description = fraudRule.Description,
+            DslExpression = fraudRule.DslExpression,
+            Enabled = fraudRule.Enabled,
+            Priority = fraudRule.Priority,
+            CreatedAt = fraudRule.CreatedAt,
+            UpdatedAt = fraudRule.UpdatedAt
         };
     }
 }

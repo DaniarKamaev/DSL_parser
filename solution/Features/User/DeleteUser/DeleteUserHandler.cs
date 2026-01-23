@@ -41,7 +41,6 @@ public class DeleteUserHandler : IRequestHandler<DeleteUserRequest, UserDto>
                     code: "USER_NOT_FOUND",
                     traceId: traceId,
                     path: path);
-                    //details: new { userId = request.Id });
         
             if (!user.IsActive)
                 return null;

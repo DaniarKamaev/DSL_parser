@@ -18,15 +18,18 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     private readonly AntifraudContext _db;
     private readonly RuleEvaluator _ruleEvaluator;
     private readonly IHttpContextAccessor _accessor;
+    private readonly IServiceProvider _serviceProvider;
     
     public CreateTransactionHandler(
         AntifraudContext db, 
         RuleEvaluator ruleEvaluator,
-        IHttpContextAccessor accessor)
+        IHttpContextAccessor accessor,
+        IServiceProvider serviceProvider)
     {
         _db = db;
         _ruleEvaluator = ruleEvaluator;
         _accessor = accessor;
+        _serviceProvider = serviceProvider;
     }
     
     public async Task<TransactionDecisionDto> Handle(CreateTransactionRequest request, CancellationToken cancellationToken)
@@ -95,6 +98,32 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             .ThenBy(r => r.Id)
             .ToListAsync(cancellationToken);
         
+        var validRules = new List<FraudRule>();
+        var dslParserFactory = _serviceProvider.GetRequiredService<Func<string, DslParser>>();
+        
+        foreach (var rule in activeRules)
+        {
+            try
+            {
+                var parser = dslParserFactory(rule.DslExpression);
+                var parseResult = parser.Parse();
+                
+                if (parseResult.IsValid && parseResult.Expression != null)
+                {
+                    validRules.Add(rule);
+                }
+                else
+                {
+                    // Логируем правило с невалидным DSL (можно добавить в логгер)
+                    Console.WriteLine($"Правило {rule.Name} (ID: {rule.Id}) имеет невалидный DSL: {string.Join(", ", parseResult.Errors.Select(e => e.Message))}");
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Ошибка при проверке DSL правила {rule.Name}: {ex.Message}");
+            }
+        }
+        
         var transaction = new Transaction
         {
             Id = Guid.NewGuid(),
@@ -121,7 +150,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
         var dtoRuleResults = new List<FraudRuleEvaluationResultDto>();
         bool isFraud = false;
         
-        foreach (var rule in activeRules)
+        foreach (var rule in validRules)
         {
             var result = _ruleEvaluator.EvaluateRule(rule, transaction, user);
             
@@ -140,6 +169,19 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             
             if (result.Matched)
                 isFraud = true;
+        }
+        
+        foreach (var rule in activeRules.Except(validRules))
+        {
+            dtoRuleResults.Add(new FraudRuleEvaluationResultDto
+            {
+                RuleId = rule.Id,
+                RuleName = rule.Name,
+                Priority = rule.Priority,
+                Enabled = rule.Enabled,
+                Matched = false,
+                Description = $"Правило пропущено из-за невалидного DSL выражения"
+            });
         }
         
         transaction.Status = isFraud ? "DECLINED" : "APPROVED";

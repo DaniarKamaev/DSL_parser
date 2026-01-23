@@ -1,4 +1,4 @@
-
+using csharp.Features.DTO.DslDto;
 using csharp.Models;
 using csharp.Features.DTO.FraudRuleDto;
 
@@ -42,7 +42,7 @@ public class RuleEvaluator
             
             if (!parseResult.IsValid || parseResult.Expression == null)
             {
-                result.Description = "Невалидное выражение DSL";
+                result.Description = $"Невалидное выражение DSL: {string.Join("; ", parseResult.Errors.Select(e => e.Message))}";
                 return result;
             }
             
@@ -55,7 +55,7 @@ public class RuleEvaluator
             var matched = parseResult.Expression.Evaluate(context);
             result.Matched = matched;
             
-            result.Description = GenerateDescription(rule, matched, context);
+            result.Description = GenerateDescription(rule, matched, parseResult.Errors);
         }
         catch (Exception ex)
         {
@@ -65,8 +65,13 @@ public class RuleEvaluator
         return result;
     }
     
-    private string GenerateDescription(FraudRule rule, bool matched, TransactionContext context)
+    private string GenerateDescription(FraudRule rule, bool matched, List<DslError> errors)
     {
+        if (errors.Any())
+        {
+            return $"Правило '{rule.Name}' имеет ошибки DSL: {string.Join(", ", errors.Select(e => e.Message))}";
+        }
+        
         if (matched)
         {
             return $"Правило '{rule.Name}' сработало. Выражение: {rule.DslExpression}";
