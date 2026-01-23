@@ -1,3 +1,4 @@
+using csharp.Models;
 using System.Text.RegularExpressions;
 using csharp.Data;
 using csharp.Exceptions;
@@ -7,7 +8,6 @@ using csharp.Features.DTO.ApiErrorDto;
 using csharp.Features.DTO.FraudRuleDto;
 using csharp.Features.DTO.TransactionDto;
 using csharp.Features.FraudRules.CreateFraudRule;
-using csharp.Models;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -100,14 +100,15 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             TransactionTimestamp = request.Timestamp,
             IpAddress = request.IpAddress,
             DeviceId = request.DeviceId,
-            Channel = request.Channel,
+            Channel = request.Channel?.ToUpper(),
             Country = request.Location?.Country,
             City = request.Location?.City,
             Latitude = request.Location?.Latitude,
             Longitude = request.Location?.Longitude,
             Metadata = request.Metadata,
             CreatedAt = DateTime.UtcNow,
-            IsFraud = false
+            IsFraud = false,
+            Status = "PENDING"
         };
         
         var ruleResults = new List<TransactionRuleResult>();
@@ -145,7 +146,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                     Priority = rule.Priority,
                     Enabled = rule.Enabled,
                     Matched = false,
-                    Description = $"Ошибка при вычислении правила: {ex.Message}"
+                    Description = $"Ошибка при вычислении правила"
                 };
                 
                 dtoRuleResults.Add(errorResult);
@@ -193,18 +194,44 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     {
         var errors = new List<FieldError>();
         
-        if (request.Amount < 0.01m || request.Amount > 999999999.99m)
+        if (request.Amount <= 0)
         {
             errors.Add(new FieldError
             {
                 Field = "amount",
-                Issue = "must be >= 0.01 and <= 999999999.99",
+                Issue = "must be > 0",
+                RejectedValue = request.Amount
+            });
+        }
+        else if (request.Amount < 0.01m)
+        {
+            errors.Add(new FieldError
+            {
+                Field = "amount",
+                Issue = "must be >= 0.01",
+                RejectedValue = request.Amount
+            });
+        }
+        else if (request.Amount > 999999999.99m)
+        {
+            errors.Add(new FieldError
+            {
+                Field = "amount",
+                Issue = "must be <= 999999999.99",
                 RejectedValue = request.Amount
             });
         }
         
-        if (string.IsNullOrWhiteSpace(request.Currency) || 
-            !Regex.IsMatch(request.Currency, "^[A-Z]{3}$"))
+        if (string.IsNullOrWhiteSpace(request.Currency))
+        {
+            errors.Add(new FieldError
+            {
+                Field = "currency",
+                Issue = "is required",
+                RejectedValue = request.Currency
+            });
+        }
+        else if (!Regex.IsMatch(request.Currency, "^[A-Z]{3}$"))
         {
             errors.Add(new FieldError
             {
@@ -276,10 +303,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                     Issue = "must be one of: WEB, MOBILE, POS, OTHER",
                     RejectedValue = request.Channel
                 });
-            }
-            else
-            {
-                request.Channel = upperChannel;
             }
         }
         

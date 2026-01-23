@@ -70,7 +70,6 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         {
             try
             {
-                // Создаем новую область для каждой транзакции для изоляции
                 using var scope = _scopeFactory.CreateScope();
                 var scopedDb = scope.ServiceProvider.GetRequiredService<AntifraudContext>();
                 
@@ -130,7 +129,6 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         AntifraudContext db,
         CancellationToken cancellationToken)
     {
-        // Валидация полей
         var validationErrors = ValidateTransactionRequest(item, index);
         if (validationErrors.Any())
         {
@@ -149,9 +147,8 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             }
             userId = item.UserId;
         }
-        else // USER
+        else
         {
-            // USER игнорирует userId из запроса
             userId = currentUserId;
         }
         
@@ -195,7 +192,7 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             TransactionTimestamp = item.Timestamp,
             IpAddress = item.IpAddress,
             DeviceId = item.DeviceId,
-            Channel = item.Channel,
+            Channel = item.Channel?.ToUpper(),
             Country = item.Location?.Country,
             City = item.Location?.City,
             Latitude = item.Location?.Latitude,
@@ -241,7 +238,7 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                     Priority = rule.Priority,
                     Enabled = rule.Enabled,
                     Matched = false,
-                    Description = $"Ошибка при вычислении правила: {ex.Message}"
+                    Description = $"Ошибка при вычислении правила"
                 };
                 
                 dtoRuleResults.Add(errorResult);
@@ -289,18 +286,44 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
     {
         var errors = new List<FieldError>();
         
-        if (request.Amount < 0.01m || request.Amount > 999999999.99m)
+        if (request.Amount <= 0)
         {
             errors.Add(new FieldError
             {
                 Field = $"items[{index}].amount",
-                Issue = "must be >= 0.01 and <= 999999999.99",
+                Issue = "must be > 0",
+                RejectedValue = request.Amount
+            });
+        }
+        else if (request.Amount < 0.01m)
+        {
+            errors.Add(new FieldError
+            {
+                Field = $"items[{index}].amount",
+                Issue = "must be >= 0.01",
+                RejectedValue = request.Amount
+            });
+        }
+        else if (request.Amount > 999999999.99m)
+        {
+            errors.Add(new FieldError
+            {
+                Field = $"items[{index}].amount",
+                Issue = "must be <= 999999999.99",
                 RejectedValue = request.Amount
             });
         }
         
-        if (string.IsNullOrWhiteSpace(request.Currency) || 
-            !System.Text.RegularExpressions.Regex.IsMatch(request.Currency, "^[A-Z]{3}$"))
+        if (string.IsNullOrWhiteSpace(request.Currency))
+        {
+            errors.Add(new FieldError
+            {
+                Field = $"items[{index}].currency",
+                Issue = "is required",
+                RejectedValue = request.Currency
+            });
+        }
+        else if (!System.Text.RegularExpressions.Regex.IsMatch(request.Currency, "^[A-Z]{3}$"))
         {
             errors.Add(new FieldError
             {
