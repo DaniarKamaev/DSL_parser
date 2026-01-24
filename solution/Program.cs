@@ -8,6 +8,7 @@ using csharp.Features.Auth;
 using csharp.Features.Auth.Login;
 using csharp.Features.Auth.Register;
 using csharp.Features.DSL;
+using csharp.Features.DTO.TransactionDto.Metadata;
 using csharp.Features.FraudRules;
 using csharp.Features.FraudRules.CreateFraudRule;
 using csharp.Features.FraudRules.DeleteFraudRule;
@@ -98,9 +99,10 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
-        options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
         options.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+        options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        options.JsonSerializerOptions.Converters.Add(new MetadataJsonConverter());
     });
 
 var app = builder.Build();

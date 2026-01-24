@@ -1,4 +1,5 @@
 using csharp.Features.DTO.TransactionDto;
+using csharp.Features.DTO.TransactionDto.Metadata;
 using MediatR;
 
 namespace csharp.Features.Transactions.CreateTransaction;
@@ -15,5 +16,5 @@ public class CreateTransactionRequest : IRequest<TransactionDecisionDto>
     public string? DeviceId { get; set; }
     public string? Channel { get; set; }
     public TransactionLocationDto? Location { get; set; }
-    public object Metadata { get; set; }
+    public TransactionMetadata? Metadata { get; set; }
 }

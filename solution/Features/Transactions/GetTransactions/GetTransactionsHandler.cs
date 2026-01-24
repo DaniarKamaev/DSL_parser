@@ -3,6 +3,7 @@ using csharp.Exceptions;
 using csharp.Features.Auth;
 using csharp.Features.DTO.ApiErrorDto;
 using csharp.Features.DTO.TransactionDto;
+using csharp.Features.DTO.TransactionDto.Metadata;
 using csharp.Features.FraudRules.CreateFraudRule;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -138,6 +139,13 @@ public class GetTransactionsHandler : IRequestHandler<GetTransactionsRequest, Pa
     
     private TransactionDto MapToDto(csharp.Models.Transaction transaction)
     {
+        TransactionMetadata? metadata = null;
+    
+        if (!string.IsNullOrEmpty(transaction.Metadata))
+        {
+            metadata = TransactionMetadata.FromJson(transaction.Metadata);
+        }
+    
         return new TransactionDto
         {
             Id = transaction.Id,
@@ -161,7 +169,7 @@ public class GetTransactionsHandler : IRequestHandler<GetTransactionsRequest, Pa
                 }
                 : null,
             IsFraud = transaction.IsFraud,
-            Metadata = transaction.Metadata,
+            Metadata = metadata,
             CreatedAt = transaction.CreatedAt ?? DateTime.UtcNow
         };
     }

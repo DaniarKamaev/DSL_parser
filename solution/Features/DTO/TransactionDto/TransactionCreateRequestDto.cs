@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using csharp.Features.DTO.TransactionDto.Metadata;
 
 namespace csharp.Features.DTO.TransactionDto;
 
@@ -36,5 +37,5 @@ public class TransactionCreateRequestDto
     
     public TransactionLocationDto? Location { get; set; }
     
-    public object Metadata { get; set; }
+    public TransactionMetadata? Metadata { get; set; }
 }

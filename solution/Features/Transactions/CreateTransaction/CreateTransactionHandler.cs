@@ -8,6 +8,7 @@ using csharp.Features.DSL;
 using csharp.Features.DTO.ApiErrorDto;
 using csharp.Features.DTO.FraudRuleDto;
 using csharp.Features.DTO.TransactionDto;
+using csharp.Features.DTO.TransactionDto.Metadata;
 using csharp.Features.FraudRules.CreateFraudRule;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -54,6 +55,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                     new() { Field = "userId", Issue = "Поле обязательно для ADMIN" }
                 });
             }
+            
             userId = request.UserId;
         }
         else
@@ -106,9 +108,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             City = request.Location?.City,
             Latitude = request.Location?.Latitude,
             Longitude = request.Location?.Longitude,
-            Metadata = request.Metadata != null 
-                ? JsonSerializer.Serialize(request.Metadata)
-                : null,
+            Metadata = request.Metadata?.ToJsonString(),
             CreatedAt = DateTime.UtcNow,
             IsFraud = false,
             Status = "PENDING"
@@ -380,18 +380,11 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     
     private TransactionDto MapToDto(Transaction transaction)
     {
-        object? metadata = null;
-        
+        TransactionMetadata? metadata = null;
+    
         if (!string.IsNullOrEmpty(transaction.Metadata))
         {
-            try
-            {
-                metadata = JsonSerializer.Deserialize<object>(transaction.Metadata);
-            }
-            catch (JsonException)
-            {
-                metadata = null;
-            }
+            metadata = TransactionMetadata.FromJson(transaction.Metadata);
         }
         
         return new TransactionDto
