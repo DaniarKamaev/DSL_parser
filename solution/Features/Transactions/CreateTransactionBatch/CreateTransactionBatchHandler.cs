@@ -36,6 +36,10 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         CreateTransactionBatchRequest request, 
         CancellationToken cancellationToken)
     {
+        var httpContext = _accessor.HttpContext;
+        var path = httpContext?.Request.Path ?? "/api/v1/transactions/batch";
+        var traceId = httpContext?.TraceIdentifier ?? Guid.NewGuid().ToString();
+        
         var currentUserId = AuthHelper.GetCurrentUserId(_accessor);
         var currentUserRole = AuthHelper.GetCurrentUserRole(_accessor);
         
@@ -63,7 +67,7 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         
         if (validationErrors.Any())
         {
-            throw new ValidationException("Ошибка валидации запроса", validationErrors);
+            throw new ValidationException("Некоторые поля не прошли валидацию", validationErrors);
         }
         
         var results = new List<TransactionBatchResultItemDto>();
@@ -97,7 +101,7 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                 results.Add(new TransactionBatchResultItemDto
                 {
                     Index = i,
-                    Error = MapExceptionToApiError(ex, i)
+                    Error = MapExceptionToApiError(ex, i, path, traceId)
                 });
             }
             catch (Exception ex)
@@ -109,9 +113,10 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                     {
                         Code = "INTERNAL_SERVER_ERROR",
                         Message = "Внутренняя ошибка сервера",
-                        TraceId = Guid.NewGuid().ToString(),
+                        TraceId = traceId,
                         Timestamp = DateTime.UtcNow,
-                        Path = "/api/v1/transactions/batch"
+                        Path = path,
+                        Details = new { index = i }
                     }
                 });
             }
@@ -134,25 +139,19 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         var validationErrors = ValidateTransactionRequest(item, index);
         if (validationErrors.Any())
         {
-            throw new ValidationException($"Элемент {index}: Ошибка валидации полей", validationErrors);
+            throw new ValidationException("Некоторые поля не прошли валидацию", validationErrors);
         }
         
-        Guid userId;
-        if (currentUserRole == "ADMIN")
+        if (currentUserRole == "USER" && item.UserId != currentUserId)
         {
-            if (item.UserId == Guid.Empty)
-            {
-                throw new ValidationException($"Элемент {index}: userId обязателен для ADMIN", new List<FieldError>
-                {
-                    new() { Field = "userId", Issue = "Поле обязательно для ADMIN" }
-                });
-            }
-            userId = item.UserId;
+            throw new ForbiddenException(
+                message: "Недостаточно прав для выполнения операции",
+                code: "FORBIDDEN",
+                traceId: Guid.NewGuid().ToString(),
+                path: "/api/v1/transactions/batch"
+            );
         }
-        else
-        {
-            userId = currentUserId;
-        }
+        Guid userId = currentUserRole == "ADMIN" ? item.UserId : currentUserId;
         
         var user = await db.Users
             .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
@@ -160,20 +159,21 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         if (user == null)
         {
             throw new NotFoundException(
-                message: $"Элемент {index}: Пользователь не найден",
-                code: "NOT_FOUND",
+                message: "Пользователь не найден",
+                code: "USER_NOT_FOUND",
                 traceId: Guid.NewGuid().ToString(),
-                path: $"/api/v1/transactions/batch"
+                path: "/api/v1/transactions/batch",
+                details: new { userId = userId }
             );
         }
         
         if (!user.IsActive)
         {
             throw new ForbiddenException(
-                message: $"Элемент {index}: Пользователь деактивирован",
+                message: "Пользователь деактивирован",
                 code: "FORBIDDEN",
                 traceId: Guid.NewGuid().ToString(),
-                path: $"/api/v1/transactions/batch"
+                path: "/api/v1/transactions/batch"
             );
         }
         
@@ -242,7 +242,7 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                     Priority = rule.Priority,
                     Enabled = rule.Enabled,
                     Matched = false,
-                    Description = $"Ошибка при вычислении правила"
+                    Description = $"Ошибка при вычислении правила: {ex.Message}"
                 };
                 
                 dtoRuleResults.Add(errorResult);
@@ -295,15 +295,6 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             errors.Add(new FieldError
             {
                 Field = $"items[{index}].amount",
-                Issue = "must be > 0",
-                RejectedValue = request.Amount
-            });
-        }
-        else if (request.Amount < 0.01m)
-        {
-            errors.Add(new FieldError
-            {
-                Field = $"items[{index}].amount",
                 Issue = "must be >= 0.01",
                 RejectedValue = request.Amount
             });
@@ -347,6 +338,16 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             });
         }
         
+        if ((request.Location?.Latitude.HasValue ?? false) != (request.Location?.Longitude.HasValue ?? false))
+        {
+            errors.Add(new FieldError
+            {
+                Field = $"items[{index}].location",
+                Issue = "latitude and longitude must be both present or both absent",
+                RejectedValue = request.Location
+            });
+        }
+        
         return errors;
     }
     
@@ -387,7 +388,7 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         };
     }
     
-    private ApiErrorDto MapExceptionToApiError(Exception ex, int index)
+    private ApiErrorDto MapExceptionToApiError(Exception ex, int index, string path, string traceId)
     {
         return ex switch
         {
@@ -395,10 +396,10 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             {
                 Code = "VALIDATION_FAILED",
                 Message = validationEx.Message,
-                TraceId = Guid.NewGuid().ToString(),
+                TraceId = traceId,
                 Timestamp = DateTime.UtcNow,
-                Path = "/api/v1/transactions/batch",
-                Details = new { index = index }
+                Path = path,
+                Details = new { index = index, fieldErrors = validationEx.Errors }
             },
             ForbiddenException forbiddenEx => new ApiErrorDto
             {
@@ -416,7 +417,7 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                 TraceId = notFoundEx.TraceId,
                 Timestamp = notFoundEx.Timestamp,
                 Path = notFoundEx.Path,
-                Details = new { index = index }
+                Details = notFoundEx.Details
             },
             BadRequestException badRequestEx => new ApiErrorDto
             {
@@ -431,9 +432,9 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             {
                 Code = "INTERNAL_SERVER_ERROR",
                 Message = "Внутренняя ошибка сервера",
-                TraceId = Guid.NewGuid().ToString(),
+                TraceId = traceId,
                 Timestamp = DateTime.UtcNow,
-                Path = "/api/v1/transactions/batch",
+                Path = path,
                 Details = new { index = index }
             }
         };

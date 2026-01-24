@@ -28,79 +28,45 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
     
     public async Task<TransactionDecisionDto> Handle(GetTransactionByIdRequest request, CancellationToken cancellationToken)
     {
-        var currentUserId = AuthHelper.GetCurrentUserId(_accessor);
-        var currentUserRole = AuthHelper.GetCurrentUserRole(_accessor);
-        
         var transaction = await _db.Transactions
             .Include(t => t.TransactionRuleResults)
             .ThenInclude(rr => rr.Rule)
             .FirstOrDefaultAsync(t => t.Id == request.Id, cancellationToken);
-        
+    
         if (transaction == null)
-        {
-            throw new NotFoundException(
-                message: "Транзакция не найдена",
-                code: "NOT_FOUND",
-                traceId: Guid.NewGuid().ToString(),
-                path: $"/api/v1/transactions/{request.Id}"
-            );
-        }
-        
+            throw new NotFoundException("Транзакция не найдена");
+    
+        var currentUserId = AuthHelper.GetCurrentUserId(_accessor);
+        var currentUserRole = AuthHelper.GetCurrentUserRole(_accessor);
+    
         if (currentUserRole == "USER" && transaction.UserId != currentUserId)
-        {
-            throw new ForbiddenException(
-                message: "Недостаточно прав",
-                code: "FORBIDDEN",
-                traceId: Guid.NewGuid().ToString(),
-                path: $"/api/v1/transactions/{request.Id}"
-            );
-        }
-        
+            throw new ForbiddenException("Недостаточно прав");
+    
         var user = await _db.Users
             .FirstOrDefaultAsync(u => u.Id == transaction.UserId, cancellationToken);
-        
-        if (user == null)
-        {
-            throw new NotFoundException(
-                message: "Пользователь не найден",
-                code: "NOT_FOUND",
-                traceId: Guid.NewGuid().ToString(),
-                path: $"/api/v1/transactions/{request.Id}"
-            );
-        }
-        
+    
         var activeRules = await _db.FraudRules
             .Where(r => r.Enabled)
             .OrderBy(r => r.Priority)
             .ThenBy(r => r.Id)
             .ToListAsync(cancellationToken);
-        
-        var ruleResults = new List<FraudRuleEvaluationResultDto>();
-        
-        foreach (var rule in activeRules)
+    
+        var ruleResults = activeRules.Select(rule => 
         {
             var savedResult = transaction.TransactionRuleResults?
                 .FirstOrDefault(rr => rr.RuleId == rule.Id);
-    
-            if (savedResult != null)
-            {
-                ruleResults.Add(new FraudRuleEvaluationResultDto
-                {
-                    RuleId = rule.Id,
-                    RuleName = rule.Name,
-                    Priority = rule.Priority,
-                    Enabled = rule.Enabled,
-                    Matched = savedResult.Matched,
-                    Description = savedResult.Description ?? $"Правило '{rule.Name}'"
-                });
-            }
-            else
-            {
-                var evalResult = _ruleEvaluator.EvaluateRule(rule, transaction, user);
-                ruleResults.Add(evalResult);
-            }
-        }
         
+            return new FraudRuleEvaluationResultDto
+            {
+                RuleId = rule.Id,
+                RuleName = rule.Name,
+                Priority = rule.Priority,
+                Enabled = rule.Enabled,
+                Matched = savedResult?.Matched ?? false,
+                Description = savedResult?.Description ?? $"Правило '{rule.Name}'"
+            };
+        }).ToList();
+    
         return new TransactionDecisionDto
         {
             Transaction = MapToDto(transaction),
