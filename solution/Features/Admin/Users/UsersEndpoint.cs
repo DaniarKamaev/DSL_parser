@@ -8,8 +8,8 @@ public static class UsersEndpoint
     public static void MapUsersEndpoint(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/users", async (
-            [FromQuery] int size,
             [FromQuery] int page,
+            [FromQuery] int size,
             IMediator mediator,
             CancellationToken ct) =>
         {
@@ -71,7 +71,7 @@ public static class UsersEndpoint
                     statusCode: StatusCodes.Status500InternalServerError);
             }
         })
-        .RequireAuthorization("AdminOnly")
+        .RequireAuthorization()
         .WithTags("Users")
         .Produces<UsersResponse>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status401Unauthorized)

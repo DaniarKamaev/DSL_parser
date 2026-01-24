@@ -34,25 +34,20 @@ public class UsersHandler: IRequestHandler<UsersRequest, UsersResponse>
                 path: "/api/v1/users"
             );
         }
-        
-        if (request.size < 1)
-            throw new ArgumentException("Size must be greater than 0", nameof(request.size));
-        
-        if (request.size > 100)
-            throw new ArgumentException("Size must be less than or equal to 100", nameof(request.size));
-            
-        if (request.page < 0)
-            throw new ArgumentException("Page must be greater than or equal to 0", nameof(request.page));
-
+    
+        // Используем значения по умолчанию, если не переданы
+        var page = Math.Max(0, request.page);
+        var size = Math.Max(1, Math.Min(100, request.size));
+    
         var query = _db.Users.AsQueryable();
 
         var total = await query.CountAsync(cancellationToken);
-        var skip = request.page * request.size;
-        
+        var skip = page * size;
+    
         var items = await query
             .OrderBy(u => u.CreatedAt)
             .Skip(skip)
-            .Take(request.size)
+            .Take(size)
             .Select(u => new UserDto
             {
                 Id = u.Id,
@@ -73,8 +68,8 @@ public class UsersHandler: IRequestHandler<UsersRequest, UsersResponse>
         return new UsersResponse(
             items: items,
             total: total,
-            page: request.page,
-            size: request.size
+            page: page,
+            size: size
         );
     }
 }
