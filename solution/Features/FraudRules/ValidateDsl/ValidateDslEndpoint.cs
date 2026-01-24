@@ -46,20 +46,6 @@ public static class ValidateDslEndpoint
                     statusCode: StatusCodes.Status403Forbidden
                 );
             }
-            catch (ValidationException ex)
-            {
-                return Results.Json(
-                    data: new ApiErrorResponse(
-                        Code: "VALIDATION_FAILED",
-                        Message: "Ошибка валидации полей",
-                        TraceId: Guid.NewGuid().ToString(),
-                        Timestamp: DateTime.UtcNow,
-                        Path: "/api/v1/fraud-rules/validate"
-                        //FieldErrors: ex.Errors
-                    ),
-                    statusCode: StatusCodes.Status422UnprocessableEntity
-                );
-            }
             catch (BadRequestException ex)
             {
                 return Results.Json(

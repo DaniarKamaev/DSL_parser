@@ -3,8 +3,6 @@ using csharp.Features.Auth;
 using csharp.Features.DSL;
 using csharp.Features.DTO.DslDto;
 using MediatR;
-using csharp.Features.DTO.ApiErrorDto;
-using csharp.Features.FraudRules.CreateFraudRule;
 
 namespace csharp.Features.FraudRules.ValidateDsl;
 
@@ -32,10 +30,15 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
             );
         }
         
-        var validationErrors = ValidateDslRequest(request);
-        if (validationErrors.Any())
+        var basicValidationError = ValidateBasicConstraints(request.DslExpression);
+        if (basicValidationError != null)
         {
-            throw new ValidationException("Ошибка валидации полей", validationErrors);
+            return Task.FromResult(new DslValidateResponseDto
+            {
+                IsValid = false,
+                NormalizedExpression = null,
+                Errors = new List<DslErrorDto> { basicValidationError }
+            });
         }
         
         var result = GetValidationResult(request.DslExpression);
@@ -43,29 +46,31 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
         return Task.FromResult(result);
     }
     
-    private List<FieldError> ValidateDslRequest(ValidateDslRequest request)
+    private DslErrorDto? ValidateBasicConstraints(string dslExpression)
     {
-        var errors = new List<FieldError>();
-        
-        if (string.IsNullOrWhiteSpace(request.DslExpression))
+        if (string.IsNullOrWhiteSpace(dslExpression))
         {
-            errors.Add(new FieldError
+            return new DslErrorDto
             {
-                Field = "dslExpression",
-                Issue = "Выражение DSL обязательно"
-            });
-        }
-        else if (request.DslExpression.Length < 3 || request.DslExpression.Length > 2000)
-        {
-            errors.Add(new FieldError
-            {
-                Field = "dslExpression",
-                Issue = "Выражение DSL должно быть от 3 до 2000 символов",
-                RejectedValue = request.DslExpression
-            });
+                Code = "DSL_PARSE_ERROR",
+                Message = "Выражение DSL не может быть пустым",
+                Position = 0,
+                Near = ""
+            };
         }
         
-        return errors;
+        if (dslExpression.Length < 3 || dslExpression.Length > 2000)
+        {
+            return new DslErrorDto
+            {
+                Code = "DSL_PARSE_ERROR",
+                Message = "Выражение DSL должно быть от 3 до 2000 символов",
+                Position = 0,
+                Near = dslExpression.Length > 20 ? dslExpression.Substring(0, 20) + "..." : dslExpression
+            };
+        }
+        
+        return null;
     }
     
     private DslValidateResponseDto GetValidationResult(string dslExpression)
@@ -102,7 +107,9 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
                     new()
                     {
                         Code = "DSL_PARSE_ERROR",
-                        Message = $"Ошибка при парсинге выражения: {ex.Message}"
+                        Message = $"Ошибка при парсинге выражения: {ex.Message}",
+                        Position = 0,
+                        Near = dslExpression.Length > 20 ? dslExpression.Substring(0, 20) + "..." : dslExpression
                     }
                 }
             };
