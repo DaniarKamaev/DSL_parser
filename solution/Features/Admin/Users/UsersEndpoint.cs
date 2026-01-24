@@ -8,8 +8,8 @@ public static class UsersEndpoint
     public static void MapUsersEndpoint(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/users", async (
-            [FromQuery] int page,
-            [FromQuery] int size,
+            [FromQuery] int? page,
+            [FromQuery] int? size,
             IMediator mediator,
             CancellationToken ct) =>
         {
@@ -17,7 +17,10 @@ public static class UsersEndpoint
 
             try
             {
-                var request = new UsersRequest(page, size);
+                var pageValue = page ?? 0;
+                var sizeValue = size ?? 20;
+                
+                var request = new UsersRequest(pageValue, sizeValue);
                 var response = await mediator.Send(request, ct);
                 return Results.Ok(response);
             }
@@ -47,24 +50,29 @@ public static class UsersEndpoint
             }
             catch (ForbiddenException ex)
             {
+                var errorResponse = new
+                {
+                    code = ex.Code,
+                    message = ex.Message,
+                    traceId = ex.TraceId,
+                    timestamp = ex.Timestamp,
+                    path = ex.Path
+                };
+                
                 return Results.Json(
-                    data: new ApiErrorResponse(
-                        Code: ex.Code,
-                        Message: ex.Message,
-                        TraceId: ex.TraceId,
-                        Timestamp: ex.Timestamp,
-                        Path: ex.Path),
+                    data: errorResponse,
                     statusCode: StatusCodes.Status403Forbidden);
             }
             catch (Exception ex)
             {
-                var error = new ApiErrorResponse(
-                    Code: "INTERNAL_SERVER_ERROR",
-                    Message: "Внутренняя ошибка сервера",
-                    TraceId: Guid.NewGuid().ToString(),
-                    Timestamp: DateTime.UtcNow,
-                    Path: path
-                );
+                var error = new
+                {
+                    code = "INTERNAL_SERVER_ERROR",
+                    message = "Внутренняя ошибка сервера",
+                    traceId = Guid.NewGuid().ToString(),
+                    timestamp = DateTime.UtcNow,
+                    path = path
+                };
 
                 return Results.Json(
                     data: error,
