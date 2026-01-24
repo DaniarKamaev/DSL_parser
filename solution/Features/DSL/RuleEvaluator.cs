@@ -1,16 +1,19 @@
 using csharp.Features.DTO.DslDto;
 using csharp.Models;
 using csharp.Features.DTO.FraudRuleDto;
+using Microsoft.Extensions.Logging;
 
 namespace csharp.Features.DSL;
 
 public class RuleEvaluator
 {
     private readonly IServiceProvider _serviceProvider;
+    private readonly ILogger<RuleEvaluator> _logger;
     
-    public RuleEvaluator(IServiceProvider serviceProvider)
+    public RuleEvaluator(IServiceProvider serviceProvider, ILogger<RuleEvaluator> logger)
     {
         _serviceProvider = serviceProvider;
+        _logger = logger;
     }
     
     public FraudRuleEvaluationResultDto EvaluateRule(
@@ -58,8 +61,9 @@ public class RuleEvaluator
             result.Description = matched 
                 ? $"{rule.DslExpression}, правило сработало"
                 : $"{rule.DslExpression}, правило не сработало";
+            
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             result.Description = "Ошибка при вычислении правила";
         }

@@ -129,25 +129,12 @@ public class DslParser
     
     private ComparisonNode ParseComparison()
     {
-        Console.WriteLine($"DEBUG ParseComparison: START at position {_position}");
-    
         var field = ParseField();
-        Console.WriteLine($"DEBUG ParseComparison: field={field} at position {_position}");
-    
         SkipWhitespace();
-        Console.WriteLine($"DEBUG ParseComparison: after field whitespace, position={_position}");
-    
         var op = ParseOperator();
-        Console.WriteLine($"DEBUG ParseComparison: operator={op} at position {_position}");
-    
         SkipWhitespace();
-        Console.WriteLine($"DEBUG ParseComparison: before value, position={_position}");
-    
         var value = ParseValue();
-        Console.WriteLine($"DEBUG ParseComparison: value={value} at position {_position}");
-    
         SkipWhitespace();
-        Console.WriteLine($"DEBUG ParseComparison: END at position {_position}");
     
         return new ComparisonNode
         {
@@ -162,13 +149,11 @@ public class DslParser
         var start = _position;
         var token = ReadIdentifier();
     
-        Console.WriteLine($"DEBUG ParseField: token='{token}', position={start}");
     
         if (string.IsNullOrEmpty(token))
             throw new ParseException("Ожидалось имя поля", start, GetNearText());
     
         var normalizedToken = token.ToLowerInvariant();
-        Console.WriteLine($"DEBUG ParseField: normalizedToken='{normalizedToken}'");
     
         try
         {
@@ -233,7 +218,17 @@ public class DslParser
         }
         else
         {
+            var numberStartPos = _position;
             var numberStr = ReadNumber();
+        
+            if (string.IsNullOrEmpty(numberStr))
+            {
+                var operatorEndPos = numberStartPos;
+                var operatorStartPos = Math.Max(0, operatorEndPos - 2);
+                var operatorText = _input.Substring(operatorStartPos, Math.Min(2, _input.Length - operatorStartPos));
+                
+                throw new ParseException($"Ожидалось число после '{operatorText.Trim()}'", numberStartPos, GetNearText());
+            }
         
             if (decimal.TryParse(numberStr, out var number))
             {
@@ -241,7 +236,7 @@ public class DslParser
                 return new NumberValue(number);
             }
         
-            throw new ParseException($"Ожидалось число: {numberStr}", _position, GetNearText());
+            throw new ParseException($"Ожидалось число: '{numberStr}'", numberStartPos, GetNearText());
         }
     }
     
@@ -327,6 +322,11 @@ public class DslParser
     {
         var start = _position;
         bool hasDecimalPoint = false;
+        
+        if (_position < _input.Length && _input[_position] == '-')
+        {
+            _position++;
+        }
         
         while (_position < _input.Length)
         {
