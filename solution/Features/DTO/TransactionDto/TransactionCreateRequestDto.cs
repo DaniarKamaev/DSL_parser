@@ -36,5 +36,5 @@ public class TransactionCreateRequestDto
     
     public TransactionLocationDto? Location { get; set; }
     
-    public string? Metadata { get; set; }
+    public object Metadata { get; set; }
 }

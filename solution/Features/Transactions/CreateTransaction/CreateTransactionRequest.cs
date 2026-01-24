@@ -15,5 +15,5 @@ public class CreateTransactionRequest : IRequest<TransactionDecisionDto>
     public string? DeviceId { get; set; }
     public string? Channel { get; set; }
     public TransactionLocationDto? Location { get; set; }
-    public string? Metadata { get; set; }
+    public object Metadata { get; set; }
 }

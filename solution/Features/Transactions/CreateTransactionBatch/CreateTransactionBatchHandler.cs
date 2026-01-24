@@ -1,3 +1,4 @@
+using System.Text.Json;
 using csharp.Data;
 using csharp.Exceptions;
 using csharp.Features.Auth;
@@ -197,7 +198,9 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             City = item.Location?.City,
             Latitude = item.Location?.Latitude,
             Longitude = item.Location?.Longitude,
-            Metadata = item.Metadata,
+            Metadata = item.Metadata != null 
+                ? JsonSerializer.Serialize(item.Metadata)
+                : null,
             CreatedAt = DateTime.UtcNow,
             IsFraud = false,
             Status = "PENDING"

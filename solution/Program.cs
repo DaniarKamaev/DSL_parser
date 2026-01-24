@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using csharp.Data;
 using csharp.Features.Admin.CreateUser;
 using csharp.Features.Admin.Users;
@@ -92,6 +94,14 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("AdminOrUser", policy => 
         policy.RequireRole("ADMIN", "USER"));
 });
+
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+        options.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    });
 
 var app = builder.Build();
 using (var scope = app.Services.CreateScope())

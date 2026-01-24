@@ -1,3 +1,4 @@
+using System.Text.Json;
 using csharp.Models;
 using System.Text.RegularExpressions;
 using csharp.Data;
@@ -105,7 +106,9 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             City = request.Location?.City,
             Latitude = request.Location?.Latitude,
             Longitude = request.Location?.Longitude,
-            Metadata = request.Metadata,
+            Metadata = request.Metadata != null 
+                ? JsonSerializer.Serialize(request.Metadata)
+                : null,
             CreatedAt = DateTime.UtcNow,
             IsFraud = false,
             Status = "PENDING"
@@ -377,6 +380,20 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     
     private TransactionDto MapToDto(Transaction transaction)
     {
+        object? metadata = null;
+        
+        if (!string.IsNullOrEmpty(transaction.Metadata))
+        {
+            try
+            {
+                metadata = JsonSerializer.Deserialize<object>(transaction.Metadata);
+            }
+            catch (JsonException)
+            {
+                metadata = null;
+            }
+        }
+        
         return new TransactionDto
         {
             Id = transaction.Id,
@@ -400,7 +417,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 }
                 : null,
             IsFraud = transaction.IsFraud,
-            Metadata = transaction.Metadata,
+            Metadata = metadata,
             CreatedAt = transaction.CreatedAt ?? DateTime.UtcNow
         };
     }

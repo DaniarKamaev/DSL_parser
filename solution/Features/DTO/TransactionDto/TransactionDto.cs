@@ -28,7 +28,7 @@ public class TransactionDto
     
     public bool IsFraud { get; set; }
     
-    public string? Metadata { get; set; }
+    public object Metadata { get; set; }
     
     public DateTime CreatedAt { get; set; }
 }
