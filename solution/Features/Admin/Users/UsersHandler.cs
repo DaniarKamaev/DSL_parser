@@ -22,7 +22,7 @@ public class UsersHandler: IRequestHandler<UsersRequest, UsersResponse>
     public async Task<UsersResponse> Handle(UsersRequest request, CancellationToken cancellationToken)
     {
         string role = AuthHelper.GetCurrentUserRole(_httpContextAccessor);
-        
+    
         if (role != "ADMIN")
         {
             var traceId = Guid.NewGuid().ToString();

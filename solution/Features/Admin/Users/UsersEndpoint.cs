@@ -1,14 +1,11 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using csharp.Exceptions;
+using csharp.Features.Admin.Users;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
-namespace csharp.Features.Admin.Users;
-
 public static class UsersEndpoint
 {
-    public static void UsersMap(this IEndpointRouteBuilder app)
+    public static void MapUsersEndpoint(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/users", async (
             [FromQuery] int size,
@@ -26,71 +23,42 @@ public static class UsersEndpoint
             }
             catch (ArgumentException ex)
             {
-                var error = new CustomErrorResponse(
-                    Code: "VALIDATION_ERROR",
-                    Message: ex.Message,
-                    TraceId: Guid.NewGuid().ToString(),
-                    Timestamp: DateTime.UtcNow,
-                    Path: path
-                );
-
-                var options = new JsonSerializerOptions
+                var error = new
                 {
-                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-                };
-
-                return Results.Json(
-                    data: error,
-                    statusCode: StatusCodes.Status422UnprocessableEntity,
-                    options: options);
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                var error = new CustomErrorResponse(
-                    Code: "UNAUTHORIZED",
-                    Message: "Токен отсутствует или невалиден",
-                    TraceId: Guid.NewGuid().ToString(),
-                    Timestamp: DateTime.UtcNow,
-                    Path: path
-                );
-
-                var options = new JsonSerializerOptions
-                {
-                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-                };
-
-                return Results.Json(
-                    data: error,
-                    statusCode: StatusCodes.Status401Unauthorized,
-                    options: options);
-            }
-            catch (CastomException ex)
-            {
-                var errorResponse = new
-                {
-                    code = "FORBIDDEN",
-                    message = ex.Message,
+                    code = "VALIDATION_FAILED",
+                    message = "Некоторые поля не прошли валидацию",
                     traceId = Guid.NewGuid().ToString(),
                     timestamp = DateTime.UtcNow,
-                    path = path
-                };
-
-                var options = new JsonSerializerOptions
-                {
-                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+                    path = path,
+                    fieldErrors = new[]
+                    {
+                        new
+                        {
+                            field = ex.ParamName ?? "query",
+                            issue = ex.Message,
+                            rejectedValue = ex.ParamName == "size" ? size : page
+                        }
+                    }
                 };
 
                 return Results.Json(
-                    data: errorResponse,
-                    statusCode: StatusCodes.Status403Forbidden,
-                    options: options);
+                    data: error,
+                    statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+            catch (ForbiddenException ex)
+            {
+                return Results.Json(
+                    data: new ApiErrorResponse(
+                        Code: ex.Code,
+                        Message: ex.Message,
+                        TraceId: ex.TraceId,
+                        Timestamp: ex.Timestamp,
+                        Path: ex.Path),
+                    statusCode: StatusCodes.Status403Forbidden);
             }
             catch (Exception ex)
             {
-                var error = new CustomErrorResponse(
+                var error = new ApiErrorResponse(
                     Code: "INTERNAL_SERVER_ERROR",
                     Message: "Внутренняя ошибка сервера",
                     TraceId: Guid.NewGuid().ToString(),
@@ -98,20 +66,12 @@ public static class UsersEndpoint
                     Path: path
                 );
 
-                var options = new JsonSerializerOptions
-                {
-                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-                };
-
                 return Results.Json(
                     data: error,
-                    statusCode: StatusCodes.Status500InternalServerError,
-                    options: options);
+                    statusCode: StatusCodes.Status500InternalServerError);
             }
-
         })
-        .RequireAuthorization()
+        .RequireAuthorization("AdminOnly")
         .WithTags("Users")
         .Produces<UsersResponse>(StatusCodes.Status200OK)
         .ProducesProblem(StatusCodes.Status401Unauthorized)

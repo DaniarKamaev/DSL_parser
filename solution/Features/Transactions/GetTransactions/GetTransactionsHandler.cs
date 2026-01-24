@@ -90,7 +90,6 @@ public class GetTransactionsHandler : IRequestHandler<GetTransactionsRequest, Pa
         }
         else if (currentUserRole == "ADMIN")
         {
-            // ADMIN может фильтровать по любому userId
             if (request.UserId.HasValue)
             {
                 query = query.Where(t => t.UserId == request.UserId.Value);

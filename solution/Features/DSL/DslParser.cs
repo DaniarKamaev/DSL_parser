@@ -309,13 +309,6 @@ public class DslParser
         }
     
         var result = _input.Substring(start, _position - start);
-    
-        if (result.StartsWith(".") || result.EndsWith(".") || result.Contains(".."))
-        {
-            _position = start;
-            return string.Empty;
-        }
-    
         return result;
     }
     

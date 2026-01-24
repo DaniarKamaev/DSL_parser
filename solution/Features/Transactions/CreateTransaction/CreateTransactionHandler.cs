@@ -221,6 +221,15 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 RejectedValue = request.Amount
             });
         }
+        else if (request.Timestamp == default(DateTime))
+        {
+            errors.Add(new FieldError
+            {
+                Field = "timestamp",
+                Issue = "is required",
+                RejectedValue = request.Timestamp
+            });
+        }
         
         if (string.IsNullOrWhiteSpace(request.Currency))
         {

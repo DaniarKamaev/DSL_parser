@@ -81,6 +81,18 @@ builder.Services.AddAuthentication(options =>
         };
     });
 
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("AdminOnly", policy => 
+        policy.RequireRole("ADMIN"));
+    
+    options.AddPolicy("UserOnly", policy => 
+        policy.RequireRole("USER"));
+    
+    options.AddPolicy("AdminOrUser", policy => 
+        policy.RequireRole("ADMIN", "USER"));
+});
+
 var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
@@ -119,7 +131,7 @@ app.MapGet("/api/v1/ping", () => Results.Json(new { status = "ok" }));
 app.RegisterMap();
 app.LoginMap();
 
-app.UsersMap();
+app.MapUsersEndpoint();
 app.CreateUserMap();
 app.GetMyUserMap();
 app.UpdateUserMap();

@@ -80,8 +80,8 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
         {
             var savedResult = transaction.TransactionRuleResults?
                 .FirstOrDefault(rr => rr.RuleId == rule.Id);
-            
-            if (savedResult != null && savedResult.Rule != null)
+    
+            if (savedResult != null)
             {
                 ruleResults.Add(new FraudRuleEvaluationResultDto
                 {
@@ -90,8 +90,7 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
                     Priority = rule.Priority,
                     Enabled = rule.Enabled,
                     Matched = savedResult.Matched,
-                    Description = savedResult.Description ?? 
-                        $"Правило '{rule.Name}'"
+                    Description = savedResult.Description ?? $"Правило '{rule.Name}'"
                 });
             }
             else
