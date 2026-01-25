@@ -225,16 +225,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     {
         var errors = new List<FieldError>();
         
-        if (request.Amount <= 0)
-        {
-            errors.Add(new FieldError
-            {
-                Field = "amount",
-                Issue = "must be > 0",
-                RejectedValue = request.Amount
-            });
-        }
-        else if (request.Amount < 0.01m)
+        if (request.Amount < 0.01m)
         {
             errors.Add(new FieldError
             {

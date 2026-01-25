@@ -172,7 +172,7 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             UserId = transaction.UserId,
             Amount = transaction.Amount,
             Currency = transaction.Currency,
-            Status = transaction.Status,
+            Status = transaction.Status.ToUpper(),
             MerchantId = transaction.MerchantId,
             MerchantCategoryCode = transaction.MerchantCategoryCode,
             Timestamp = transaction.TransactionTimestamp,
