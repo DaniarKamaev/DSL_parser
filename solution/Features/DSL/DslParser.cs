@@ -277,11 +277,41 @@ public class DslParser
             _position++;
     }
     
-    private string GetNearText(int length = 10)
+    private string GetNearText(int length = 5)
     {
         var start = Math.Max(0, _position - length);
         var end = Math.Min(_input.Length, _position + length);
-        return _input.Substring(start, end - start);
+    
+        var substring = _input.Substring(start, end - start);
+    
+        substring = substring.Trim();
+    
+        if (start > 0 && end < _input.Length)
+        {
+            var beforePos = _position - 1;
+            var afterPos = _position;
+        
+            if (beforePos >= 0 && afterPos < _input.Length)
+            {
+                var beforeChar = _input[beforePos];
+                var afterChar = _input[afterPos];
+            
+                if (char.IsLetterOrDigit(beforeChar) && char.IsLetterOrDigit(afterChar))
+                {
+                    var identStart = beforePos;
+                    while (identStart > 0 && char.IsLetterOrDigit(_input[identStart - 1]))
+                        identStart--;
+                
+                    var identEnd = afterPos;
+                    while (identEnd < _input.Length - 1 && char.IsLetterOrDigit(_input[identEnd + 1]))
+                        identEnd++;
+                
+                    return _input.Substring(identStart, identEnd - identStart + 1);
+                }
+            }
+        }
+    
+        return substring;
     }
     
     private string ReadIdentifier()
