@@ -1,6 +1,3 @@
-using System.Text.Json.Serialization;
-using csharp.Features.DTO.TransactionDto.Metadata;
-
 namespace csharp.Features.DTO.TransactionDto;
 
 public class TransactionDto
@@ -31,8 +28,7 @@ public class TransactionDto
     
     public bool IsFraud { get; set; }
     
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public TransactionMetadata? Metadata { get; set; }
+    public object Metadata { get; set; }
     
     public DateTime CreatedAt { get; set; }
 }

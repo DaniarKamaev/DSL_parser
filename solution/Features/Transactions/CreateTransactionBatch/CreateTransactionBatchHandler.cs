@@ -6,7 +6,6 @@ using csharp.Features.DSL;
 using csharp.Features.DTO.ApiErrorDto;
 using csharp.Features.DTO.FraudRuleDto;
 using csharp.Features.DTO.TransactionDto;
-using csharp.Features.DTO.TransactionDto.Metadata;
 using csharp.Features.FraudRules.CreateFraudRule;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -36,10 +35,6 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         CreateTransactionBatchRequest request, 
         CancellationToken cancellationToken)
     {
-        var httpContext = _accessor.HttpContext;
-        var path = httpContext?.Request.Path ?? "/api/v1/transactions/batch";
-        var traceId = httpContext?.TraceIdentifier ?? Guid.NewGuid().ToString();
-        
         var currentUserId = AuthHelper.GetCurrentUserId(_accessor);
         var currentUserRole = AuthHelper.GetCurrentUserRole(_accessor);
         
@@ -67,7 +62,7 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         
         if (validationErrors.Any())
         {
-            throw new ValidationException("Некоторые поля не прошли валидацию", validationErrors);
+            throw new ValidationException("Ошибка валидации запроса", validationErrors);
         }
         
         var results = new List<TransactionBatchResultItemDto>();
@@ -101,7 +96,7 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                 results.Add(new TransactionBatchResultItemDto
                 {
                     Index = i,
-                    Error = MapExceptionToApiError(ex, i, path, traceId)
+                    Error = MapExceptionToApiError(ex, i)
                 });
             }
             catch (Exception ex)
@@ -113,10 +108,9 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                     {
                         Code = "INTERNAL_SERVER_ERROR",
                         Message = "Внутренняя ошибка сервера",
-                        TraceId = traceId,
+                        TraceId = Guid.NewGuid().ToString(),
                         Timestamp = DateTime.UtcNow,
-                        Path = path,
-                        Details = new { index = i }
+                        Path = "/api/v1/transactions/batch"
                     }
                 });
             }
@@ -139,19 +133,25 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         var validationErrors = ValidateTransactionRequest(item, index);
         if (validationErrors.Any())
         {
-            throw new ValidationException("Некоторые поля не прошли валидацию", validationErrors);
+            throw new ValidationException($"Элемент {index}: Ошибка валидации полей", validationErrors);
         }
         
-        if (currentUserRole == "USER" && item.UserId != currentUserId)
+        Guid userId;
+        if (currentUserRole == "ADMIN")
         {
-            throw new ForbiddenException(
-                message: "Недостаточно прав для выполнения операции",
-                code: "FORBIDDEN",
-                traceId: Guid.NewGuid().ToString(),
-                path: "/api/v1/transactions/batch"
-            );
+            if (item.UserId == Guid.Empty)
+            {
+                throw new ValidationException($"Элемент {index}: userId обязателен для ADMIN", new List<FieldError>
+                {
+                    new() { Field = "userId", Issue = "Поле обязательно для ADMIN" }
+                });
+            }
+            userId = item.UserId;
         }
-        Guid userId = currentUserRole == "ADMIN" ? item.UserId : currentUserId;
+        else
+        {
+            userId = currentUserId;
+        }
         
         var user = await db.Users
             .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
@@ -159,21 +159,20 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
         if (user == null)
         {
             throw new NotFoundException(
-                message: "Пользователь не найден",
-                code: "USER_NOT_FOUND",
+                message: $"Элемент {index}: Пользователь не найден",
+                code: "NOT_FOUND",
                 traceId: Guid.NewGuid().ToString(),
-                path: "/api/v1/transactions/batch",
-                details: new { userId = userId }
+                path: $"/api/v1/transactions/batch"
             );
         }
         
         if (!user.IsActive)
         {
             throw new ForbiddenException(
-                message: "Пользователь деактивирован",
+                message: $"Элемент {index}: Пользователь деактивирован",
                 code: "FORBIDDEN",
                 traceId: Guid.NewGuid().ToString(),
-                path: "/api/v1/transactions/batch"
+                path: $"/api/v1/transactions/batch"
             );
         }
         
@@ -242,7 +241,7 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                     Priority = rule.Priority,
                     Enabled = rule.Enabled,
                     Matched = false,
-                    Description = $"Ошибка при вычислении правила: {ex.Message}"
+                    Description = $"Ошибка при вычислении правила"
                 };
                 
                 dtoRuleResults.Add(errorResult);
@@ -295,6 +294,15 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             errors.Add(new FieldError
             {
                 Field = $"items[{index}].amount",
+                Issue = "must be > 0",
+                RejectedValue = request.Amount
+            });
+        }
+        else if (request.Amount < 0.01m)
+        {
+            errors.Add(new FieldError
+            {
+                Field = $"items[{index}].amount",
                 Issue = "must be >= 0.01",
                 RejectedValue = request.Amount
             });
@@ -338,28 +346,11 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             });
         }
         
-        if ((request.Location?.Latitude.HasValue ?? false) != (request.Location?.Longitude.HasValue ?? false))
-        {
-            errors.Add(new FieldError
-            {
-                Field = $"items[{index}].location",
-                Issue = "latitude and longitude must be both present or both absent",
-                RejectedValue = request.Location
-            });
-        }
-        
         return errors;
     }
     
     private TransactionDto MapToDto(csharp.Models.Transaction transaction)
     {
-        TransactionMetadata? metadata = null;
-    
-        if (!string.IsNullOrEmpty(transaction.Metadata))
-        {
-            metadata = TransactionMetadata.FromJson(transaction.Metadata);
-        }
-    
         return new TransactionDto
         {
             Id = transaction.Id,
@@ -383,12 +374,12 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                 }
                 : null,
             IsFraud = transaction.IsFraud,
-            Metadata = metadata,
+            Metadata = transaction.Metadata,
             CreatedAt = transaction.CreatedAt ?? DateTime.UtcNow
         };
     }
     
-    private ApiErrorDto MapExceptionToApiError(Exception ex, int index, string path, string traceId)
+    private ApiErrorDto MapExceptionToApiError(Exception ex, int index)
     {
         return ex switch
         {
@@ -396,10 +387,10 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             {
                 Code = "VALIDATION_FAILED",
                 Message = validationEx.Message,
-                TraceId = traceId,
+                TraceId = Guid.NewGuid().ToString(),
                 Timestamp = DateTime.UtcNow,
-                Path = path,
-                Details = new { index = index, fieldErrors = validationEx.Errors }
+                Path = "/api/v1/transactions/batch",
+                Details = new { index = index }
             },
             ForbiddenException forbiddenEx => new ApiErrorDto
             {
@@ -417,7 +408,7 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
                 TraceId = notFoundEx.TraceId,
                 Timestamp = notFoundEx.Timestamp,
                 Path = notFoundEx.Path,
-                Details = notFoundEx.Details
+                Details = new { index = index }
             },
             BadRequestException badRequestEx => new ApiErrorDto
             {
@@ -432,9 +423,9 @@ public class CreateTransactionBatchHandler : IRequestHandler<CreateTransactionBa
             {
                 Code = "INTERNAL_SERVER_ERROR",
                 Message = "Внутренняя ошибка сервера",
-                TraceId = traceId,
+                TraceId = Guid.NewGuid().ToString(),
                 Timestamp = DateTime.UtcNow,
-                Path = path,
+                Path = "/api/v1/transactions/batch",
                 Details = new { index = index }
             }
         };
