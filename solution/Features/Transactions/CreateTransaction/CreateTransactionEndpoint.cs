@@ -29,8 +29,7 @@ public static class CreateTransactionEndpoint
                     Message: ex.Message,
                     TraceId: ex.TraceId,
                     Timestamp: ex.Timestamp,
-                    Path: ex.Path,
-                    Details: new {hint = "Проверьте запятые/кавычки"}
+                    Path: ex.Path
                 ));
             }
             catch (NotFoundException ex)

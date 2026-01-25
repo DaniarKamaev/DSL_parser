@@ -20,20 +20,17 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     private readonly AntifraudContext _db;
     private readonly RuleEvaluator _ruleEvaluator;
     private readonly IHttpContextAccessor _accessor;
-    private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<CreateTransactionHandler> _logger;
     
     public CreateTransactionHandler(
         AntifraudContext db, 
         RuleEvaluator ruleEvaluator,
         IHttpContextAccessor accessor,
-        IServiceProvider serviceProvider,
         ILogger<CreateTransactionHandler> logger)
     {
         _db = db;
         _ruleEvaluator = ruleEvaluator;
         _accessor = accessor;
-        _serviceProvider = serviceProvider;
         _logger = logger;
     }
     
@@ -46,10 +43,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
         if (validationErrors.Any())
         {
             _logger.LogWarning("Ошибки валидации транзакции: {ErrorCount} ошибок", validationErrors.Count);
-            foreach (var error in validationErrors)
-            {
-                _logger.LogDebug("Ошибка валидации: {Field} - {Issue}", error.Field, error.Issue);
-            }
             throw new ValidationException("Ошибка валидации полей транзакции", validationErrors);
         }
         
@@ -74,6 +67,16 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
         }
         else
         {
+            if (request.UserId != Guid.Empty && request.UserId != currentUserId)
+            {
+                _logger.LogWarning("USER пытается создать транзакцию для другого пользователя: {RequestedUserId}", request.UserId);
+                throw new ForbiddenException(
+                    message: "Недостаточно прав для создания транзакции для другого пользователя",
+                    code: "FORBIDDEN",
+                    traceId: Guid.NewGuid().ToString(),
+                    path: "/api/v1/transactions"
+                );
+            }
             userId = currentUserId;
             _logger.LogDebug("USER создает транзакцию для себя: {UserId}", userId);
         }
@@ -156,6 +159,11 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 _logger.LogDebug("Результат оценки правила {RuleId}: Matched={Matched}", 
                     rule.Id, result.Matched);
                 
+                if (string.IsNullOrWhiteSpace(result.Description))
+                {
+                    result.Description = $"Правило '{rule.Name}' " + (result.Matched ? "сработало" : "не сработало");
+                }
+                
                 var ruleResult = new TransactionRuleResult
                 {
                     Id = Guid.NewGuid(),
@@ -186,7 +194,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                     Priority = rule.Priority,
                     Enabled = rule.Enabled,
                     Matched = false,
-                    Description = $"Ошибка при вычислении правила"
+                    Description = $"Ошибка при вычислении правила: {ex.Message}"
                 };
                 
                 dtoRuleResults.Add(errorResult);
@@ -231,6 +239,11 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             throw new Exception($"Ошибка сохранения транзакции: {ex.Message}", ex);
         }
         
+        dtoRuleResults = dtoRuleResults
+            .OrderBy(r => r.Priority)
+            .ThenBy(r => r.RuleId)
+            .ToList();
+        
         var response = new TransactionDecisionDto
         {
             Transaction = MapToDto(transaction),
@@ -273,15 +286,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 RejectedValue = request.Amount
             });
         }
-        else if (request.Timestamp == default(DateTime))
-        {
-            errors.Add(new FieldError
-            {
-                Field = "timestamp",
-                Issue = "is required",
-                RejectedValue = request.Timestamp
-            });
-        }
         
         if (string.IsNullOrWhiteSpace(request.Currency))
         {
@@ -299,6 +303,16 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 Field = "currency",
                 Issue = "must be a valid ISO 4217 currency code (3 uppercase letters)",
                 RejectedValue = request.Currency
+            });
+        }
+        
+        if (request.Timestamp == default(DateTime))
+        {
+            errors.Add(new FieldError
+            {
+                Field = "timestamp",
+                Issue = "is required",
+                RejectedValue = request.Timestamp
             });
         }
         
@@ -429,7 +443,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     
     private TransactionDto MapToDto(Transaction transaction)
     {
-        object metadata = null;
+        object metadata = new object();
         
         if (!string.IsNullOrEmpty(transaction.Metadata))
         {
@@ -473,7 +487,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             Channel = transaction.Channel,
             Location = location,
             IsFraud = transaction.IsFraud,
-            Metadata = transaction.Metadata,
+            Metadata = metadata,
             CreatedAt = transaction.CreatedAt ?? DateTime.UtcNow
         };
     }

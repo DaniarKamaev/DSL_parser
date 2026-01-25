@@ -59,55 +59,14 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             _logger.LogWarning("USER пытается получить чужую транзакцию. UserId={UserId}, TransactionUserId={TransactionUserId}", 
                 currentUserId, transaction.UserId);
             throw new ForbiddenException(
-                message: "Недостаточно прав",
+                message: "Недостаточно прав для просмотра данной транзакции",
                 code: "FORBIDDEN",
-                traceId: Guid.NewGuid().ToString(),
+                traceId:  Guid.NewGuid().ToString(),
                 path: $"/api/v1/transactions/{request.Id}"
             );
         }
         
         _logger.LogDebug("Права доступа проверены. Пользователь имеет доступ к транзакции.");
-        
-        var user = await _db.Users
-            .FirstOrDefaultAsync(u => u.Id == transaction.UserId, cancellationToken);
-        
-        if (user == null)
-        {
-            _logger.LogError("Пользователь транзакции не найден: {UserId}", transaction.UserId);
-        }
-        
-        var savedRuleResults = transaction.TransactionRuleResults
-            .Where(rr => rr.Rule != null)
-            .ToList();
-        
-        _logger.LogDebug("Найдено сохраненных результатов правил: {Count}", savedRuleResults.Count);
-        
-        var ruleResults = savedRuleResults
-            .OrderBy(rr => rr.Rule!.Priority)
-            .ThenBy(rr => rr.Rule!.Id)
-            .Select(rr => new FraudRuleEvaluationResultDto
-            {
-                RuleId = rr.RuleId,
-                RuleName = rr.Rule!.Name,
-                Priority = rr.Rule.Priority,
-                Enabled = rr.Rule.Enabled,
-                Matched = rr.Matched,
-                Description = !string.IsNullOrWhiteSpace(rr.Description) 
-                    ? rr.Description 
-                    : $"Правило '{rr.Rule.Name}' " + 
-                      (rr.Matched ? "сработало" : "не сработало")
-            })
-            .ToList();
-        
-        _logger.LogInformation("Сформировано {Count} результатов правил для транзакции {TransactionId}", 
-            ruleResults.Count, transaction.Id);
-        
-        for (int i = 0; i < ruleResults.Count; i++)
-        {
-            var result = ruleResults[i];
-            _logger.LogDebug("Правило [{Index}]: ID={RuleId}, Name={RuleName}, Priority={Priority}, Matched={Matched}", 
-                i, result.RuleId, result.RuleName, result.Priority, result.Matched);
-        }
         
         var allActiveRules = await _db.FraudRules
             .Where(r => r.Enabled)
@@ -115,16 +74,35 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             .ThenBy(r => r.Id)
             .ToListAsync(cancellationToken);
         
-        _logger.LogDebug("Всего активных правил в системе: {Count}", allActiveRules.Count);
+        var savedRuleResults = transaction.TransactionRuleResults
+            .Where(rr => rr.Rule != null)
+            .ToList();
+        
+        _logger.LogDebug("Найдено сохраненных результатов правил: {Count}", savedRuleResults.Count);
+        
+        var ruleResults = new List<FraudRuleEvaluationResultDto>();
         
         foreach (var rule in allActiveRules)
         {
-            var existingResult = ruleResults.FirstOrDefault(r => r.RuleId == rule.Id);
-            if (existingResult == null)
+            var savedResult = savedRuleResults.FirstOrDefault(rr => rr.RuleId == rule.Id);
+            
+            if (savedResult != null)
             {
-                _logger.LogWarning("Правило {RuleId} отсутствует в сохраненных результатах транзакции {TransactionId}. Добавляем с matched=false", 
-                    rule.Id, transaction.Id);
-                
+                ruleResults.Add(new FraudRuleEvaluationResultDto
+                {
+                    RuleId = rule.Id,
+                    RuleName = rule.Name,
+                    Priority = rule.Priority,
+                    Enabled = rule.Enabled,
+                    Matched = savedResult.Matched,
+                    Description = !string.IsNullOrWhiteSpace(savedResult.Description) 
+                        ? savedResult.Description 
+                        : $"Правило '{rule.Name}' " + 
+                          (savedResult.Matched ? "сработало" : "не сработало")
+                });
+            }
+            else
+            {
                 ruleResults.Add(new FraudRuleEvaluationResultDto
                 {
                     RuleId = rule.Id,
@@ -142,6 +120,9 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             .ThenBy(r => r.RuleId)
             .ToList();
         
+        _logger.LogInformation("Сформировано {Count} результатов правил для транзакции {TransactionId}", 
+            ruleResults.Count, transaction.Id);
+        
         var transactionDto = MapToDto(transaction);
         
         _logger.LogInformation("GetTransactionById успешно обработан для {TransactionId}. Возвращаем {RuleCount} результатов правил", 
@@ -156,7 +137,7 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
     
     private TransactionDto MapToDto(csharp.Models.Transaction transaction)
     {
-        object? metadata = null;
+        object? metadata = new object();
         
         if (!string.IsNullOrEmpty(transaction.Metadata))
         {
@@ -164,7 +145,7 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             {
                 metadata = JsonSerializer.Deserialize<object>(transaction.Metadata) ?? new object();
             }
-            catch (JsonException ex)
+            catch (JsonException)
             {
                 metadata = new object();
             }
@@ -185,7 +166,7 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             };
         }
         
-        var transactionDto = new TransactionDto
+        return new TransactionDto
         {
             Id = transaction.Id,
             UserId = transaction.UserId,
@@ -200,13 +181,8 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             Channel = transaction.Channel,
             Location = location,
             IsFraud = transaction.IsFraud,
-            Metadata = transaction.Metadata,
+            Metadata = metadata,
             CreatedAt = transaction.CreatedAt ?? DateTime.UtcNow
         };
-        
-        _logger.LogDebug("Маппинг транзакции {TransactionId} завершен. Status={Status}, IsFraud={IsFraud}", 
-            transaction.Id, transactionDto.Status, transactionDto.IsFraud);
-        
-        return transactionDto;
     }
 }
