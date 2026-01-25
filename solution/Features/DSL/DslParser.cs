@@ -149,11 +149,10 @@ public class DslParser
         var start = _position;
         var token = ReadIdentifier();
     
-    
         if (string.IsNullOrEmpty(token))
             throw new ParseException("Ожидалось имя поля", start, GetNearText());
     
-        var normalizedToken = token.ToLowerInvariant();
+        var normalizedToken = token.ToLowerInvariant().Replace(" ", "");
     
         try
         {
@@ -322,17 +321,19 @@ public class DslParser
     {
         var start = _position;
         bool hasDecimalPoint = false;
-        
+        bool hasDigit = false;
+    
         if (_position < _input.Length && _input[_position] == '-')
         {
             _position++;
         }
-        
+    
         while (_position < _input.Length)
         {
             var current = _input[_position];
             if (char.IsDigit(current))
             {
+                hasDigit = true;
                 _position++;
             }
             else if (current == '.' && !hasDecimalPoint)
@@ -345,7 +346,13 @@ public class DslParser
                 break;
             }
         }
-        
+    
+        if (!hasDigit)
+        {
+            _position = start;
+            return string.Empty;
+        }
+    
         return _input.Substring(start, _position - start);
     }
 

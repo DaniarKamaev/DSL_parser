@@ -41,10 +41,10 @@ builder.Services.AddMediatR(cfg =>
     cfg.RegisterServicesFromAssembly(typeof(Program).Assembly));
 
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<RuleEvaluator>();
-builder.Services.AddScoped<Func<string, DslParser>>(serviceProvider => 
+builder.Services.AddTransient<Func<string, DslParser>>(serviceProvider => 
     input => new DslParser(input));
 
+builder.Services.AddScoped<RuleEvaluator>();
 builder.Services.AddAuthorization();
 builder.Services.AddAuthentication(options =>
     {

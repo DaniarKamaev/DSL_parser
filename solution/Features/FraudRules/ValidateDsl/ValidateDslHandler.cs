@@ -8,97 +8,21 @@ namespace csharp.Features.FraudRules.ValidateDsl;
 
 public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidateResponseDto>
 {
-    private readonly IHttpContextAccessor _accessor;
-    private readonly IServiceProvider _serviceProvider;
+    private readonly Func<string, DslParser> _createParser;
     
-    public ValidateDslHandler(IHttpContextAccessor accessor, IServiceProvider serviceProvider)
+    public ValidateDslHandler(Func<string, DslParser> createParser)
     {
-        _accessor = accessor;
-        _serviceProvider = serviceProvider;
+        _createParser = createParser;
     }
     
     public Task<DslValidateResponseDto> Handle(ValidateDslRequest request, CancellationToken cancellationToken)
     {
-        var userRole = AuthHelper.GetCurrentUserRole(_accessor);
-        if (userRole != "ADMIN")
-        {
-            throw new ForbiddenException(
-                message: "Недостаточно прав для валидации DSL",
-                code: "FORBIDDEN",
-                traceId: Guid.NewGuid().ToString(),
-                path: "/api/v1/fraud-rules/validate"
-            );
-        }
+        var dslExpression = request.DslExpression?.Trim() ?? "";
         
-        var basicValidationError = ValidateBasicConstraints(request.DslExpression);
-        if (basicValidationError != null)
-        {
-            return Task.FromResult(new DslValidateResponseDto
-            {
-                IsValid = false,
-                NormalizedExpression = null,
-                Errors = new List<DslErrorDto> { basicValidationError }
-            });
-        }
-        
-        var result = GetValidationResult(request.DslExpression);
-        
-        return Task.FromResult(result);
-    }
-    
-    private DslErrorDto? ValidateBasicConstraints(string dslExpression)
-    {
-        if (string.IsNullOrWhiteSpace(dslExpression))
-        {
-            return new DslErrorDto
-            {
-                Code = "DSL_PARSE_ERROR",
-                Message = "Выражение DSL не может быть пустым",
-                Position = 0,
-                Near = ""
-            };
-        }
-        
+        // Базовая проверка длины
         if (dslExpression.Length < 3 || dslExpression.Length > 2000)
         {
-            return new DslErrorDto
-            {
-                Code = "DSL_PARSE_ERROR",
-                Message = "Выражение DSL должно быть от 3 до 2000 символов",
-                Position = 0,
-                Near = dslExpression.Length > 20 ? dslExpression.Substring(0, 20) + "..." : dslExpression
-            };
-        }
-        
-        return null;
-    }
-    
-    private DslValidateResponseDto GetValidationResult(string dslExpression)
-    {
-        try
-        {
-            var dslParserFactory = _serviceProvider.GetRequiredService<Func<string, DslParser>>();
-            var parser = dslParserFactory(dslExpression);
-            var parseResult = parser.Parse();
-            
-            var response = new DslValidateResponseDto
-            {
-                IsValid = parseResult.IsValid,
-                NormalizedExpression = parseResult.IsValid ? parseResult.NormalizedExpression : null,
-                Errors = parseResult.Errors.Select(e => new DslErrorDto
-                {
-                    Code = e.Code,
-                    Message = e.Message,
-                    Position = e.Position,
-                    Near = e.Near
-                }).ToList()
-            };
-            
-            return response;
-        }
-        catch (Exception ex)
-        {
-            return new DslValidateResponseDto
+            return Task.FromResult(new DslValidateResponseDto
             {
                 IsValid = false,
                 NormalizedExpression = null,
@@ -107,12 +31,81 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
                     new()
                     {
                         Code = "DSL_PARSE_ERROR",
-                        Message = $"Ошибка при парсинге выражения: {ex.Message}",
+                        Message = "Выражение DSL должно быть от 3 до 2000 символов",
                         Position = 0,
-                        Near = dslExpression.Length > 20 ? dslExpression.Substring(0, 20) + "..." : dslExpression
+                        Near = dslExpression.Length > 20 ? dslExpression[..20] + "..." : dslExpression
                     }
                 }
+            });
+        }
+        
+        try
+        {
+            var parser = _createParser(dslExpression);
+            var parseResult = parser.Parse();
+            
+            var response = new DslValidateResponseDto
+            {
+                IsValid = parseResult.IsValid,
+                NormalizedExpression = parseResult.IsValid ? parseResult.NormalizedExpression : null,
+                Errors = parseResult.Errors?.Select(e => new DslErrorDto
+                {
+                    Code = e.Code ?? "DSL_PARSE_ERROR",
+                    Message = e.Message,
+                    Position = e.Position,
+                    Near = e.Near
+                }).ToList() ?? new List<DslErrorDto>()
             };
+            
+            if (parseResult.IsValid && parseResult.Expression == null)
+            {
+                response.IsValid = false;
+                response.Errors.Add(new DslErrorDto
+                {
+                    Code = "DSL_PARSE_ERROR",
+                    Message = "Пустое выражение",
+                    Position = 0,
+                    Near = ""
+                });
+            }
+            
+            return Task.FromResult(response);
+        }
+        catch (ParseException ex)
+        {
+            return Task.FromResult(new DslValidateResponseDto
+            {
+                IsValid = false,
+                NormalizedExpression = null,
+                Errors = new List<DslErrorDto>
+                {
+                    new()
+                    {
+                        Code = "DSL_PARSE_ERROR",
+                        Message = ex.Message,
+                        Position = ex.Position,
+                        Near = ex.Near
+                    }
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult(new DslValidateResponseDto
+            {
+                IsValid = false,
+                NormalizedExpression = null,
+                Errors = new List<DslErrorDto>
+                {
+                    new()
+                    {
+                        Code = "DSL_PARSE_ERROR",
+                        Message = $"Ошибка при парсинге: {ex.Message}",
+                        Position = 0,
+                        Near = dslExpression.Length > 20 ? dslExpression[..20] + "..." : dslExpression
+                    }
+                }
+            });
         }
     }
 }

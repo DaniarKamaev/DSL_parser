@@ -13,11 +13,11 @@ public static class OperatorExtensions
     
     public static bool Evaluate(this Operator op, object? fieldValue, Value comparisonValue)
     {
-        if (fieldValue == null)
+        if (fieldValue == null || (fieldValue is string str && string.IsNullOrEmpty(str)))
         {
             return false;
         }
-        
+    
         try
         {
             var result = op switch
@@ -30,16 +30,16 @@ public static class OperatorExtensions
                 Operator.LessThanOrEqual => Compare(fieldValue, comparisonValue) <= 0,
                 _ => throw new NotSupportedException($"Operator {op} not supported")
             };
-            
+        
             return result;
         }
-        catch (InvalidOperationException ex)
+        catch (InvalidOperationException)
         {
             return false;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            throw;
+            return false;
         }
     }
     
