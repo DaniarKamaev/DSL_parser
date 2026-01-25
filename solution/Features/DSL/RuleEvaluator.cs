@@ -28,7 +28,7 @@ public class RuleEvaluator
             Priority = rule.Priority,
             Enabled = rule.Enabled,
             Matched = false,
-            Description = $"{rule.DslExpression}, правило не сработало"
+            Description = $"Правило '{rule.Name}' не сработало"
         };
         
         try
@@ -39,13 +39,25 @@ public class RuleEvaluator
                 return result;
             }
             
+            if (string.IsNullOrWhiteSpace(rule.DslExpression))
+            {
+                result.Description = "Выражение DSL пустое";
+                return result;
+            }
+            
             var dslParserFactory = _serviceProvider.GetRequiredService<Func<string, DslParser>>();
             var parser = dslParserFactory(rule.DslExpression);
             var parseResult = parser.Parse();
             
-            if (!parseResult.IsValid || parseResult.Expression == null)
+            if (!parseResult.IsValid)
             {
-                result.Description = "Выражение содержит ошибки";
+                result.Description = $"Ошибка в выражении DSL: {string.Join(", ", parseResult.Errors.Select(e => e.Message))}";
+                return result;
+            }
+            
+            if (parseResult.Expression == null)
+            {
+                result.Description = "Не удалось создать выражение из DSL";
                 return result;
             }
             
@@ -59,13 +71,16 @@ public class RuleEvaluator
             result.Matched = matched;
             
             result.Description = matched 
-                ? $"{rule.DslExpression}, правило сработало"
-                : $"{rule.DslExpression}, правило не сработало";
+                ? $"Правило '{rule.Name}' сработало: {rule.DslExpression}"
+                : $"Правило '{rule.Name}' не сработало: {rule.DslExpression}";
             
+            _logger.LogDebug("Rule {RuleId} evaluated to {Matched} for transaction {TransactionId}", 
+                rule.Id, matched, transaction.Id);
         }
         catch (Exception ex)
         {
-            result.Description = "Ошибка при вычислении правила";
+            _logger.LogError(ex, "Error evaluating rule {RuleId}", rule.Id);
+            result.Description = $"Ошибка при вычислении правила: {ex.Message}";
         }
         
         return result;

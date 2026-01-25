@@ -13,14 +13,14 @@ public static class OperatorExtensions
     
     public static bool Evaluate(this Operator op, object? fieldValue, Value comparisonValue)
     {
-        if (fieldValue == null || (fieldValue is string str && string.IsNullOrEmpty(str)))
+        if (fieldValue == null)
         {
             return false;
         }
-    
+        
         try
         {
-            var result = op switch
+            return op switch
             {
                 Operator.Equal => AreEqual(fieldValue, comparisonValue),
                 Operator.NotEqual => !AreEqual(fieldValue, comparisonValue),
@@ -30,15 +30,11 @@ public static class OperatorExtensions
                 Operator.LessThanOrEqual => Compare(fieldValue, comparisonValue) <= 0,
                 _ => throw new NotSupportedException($"Operator {op} not supported")
             };
-        
-            return result;
         }
-        catch (InvalidOperationException)
+        catch (Exception ex)
         {
-            return false;
-        }
-        catch (Exception)
-        {
+            // Логируйте ошибку для отладки
+            _logger?.LogError(ex, "Error evaluating operator {Operator}", op);
             return false;
         }
     }
@@ -47,19 +43,14 @@ public static class OperatorExtensions
     {
         if (comparisonValue is NumberValue numberVal)
         {
-            if (TryGetDecimal(fieldValue, out var decimalVal))
-            {
-                var result = decimalVal == numberVal.Value;
-                return result;
-            }
-            return false;
+            return TryGetDecimal(fieldValue, out var decimalVal) && decimalVal == numberVal.Value;
         }
         
         if (comparisonValue is StringValue stringVal)
         {
-            var result = fieldValue?.ToString() == stringVal.Value;
-            return result;
+            return string.Equals(fieldValue?.ToString(), stringVal.Value, StringComparison.Ordinal);
         }
+        
         return false;
     }
     
@@ -67,14 +58,12 @@ public static class OperatorExtensions
     {
         if (TryGetDecimal(fieldValue, out var decimalVal) && comparisonValue is NumberValue numberVal)
         {
-            var result = decimal.Compare(decimalVal, numberVal.Value);
-            return result;
+            return decimalVal.CompareTo(numberVal.Value);
         }
         
         if (fieldValue is string stringVal && comparisonValue is StringValue strVal)
         {
-            var result = string.Compare(stringVal, strVal.Value, StringComparison.Ordinal);
-            return result;
+            return string.Compare(stringVal, strVal.Value, StringComparison.Ordinal);
         }
         
         throw new InvalidOperationException($"Cannot compare {fieldValue?.GetType().Name} with {comparisonValue.GetType().Name}");
@@ -84,33 +73,8 @@ public static class OperatorExtensions
     {
         try
         {
-            switch (value)
-            {
-                case decimal d:
-                    result = d;
-                    return true;
-                case int i:
-                    result = i;
-                    return true;
-                case long l:
-                    result = l;
-                    return true;
-                case double dbl:
-                    result = (decimal)dbl;
-                    return true;
-                case float f:
-                    result = (decimal)f;
-                    return true;
-                case short s:
-                    result = s;
-                    return true;
-                case byte b:
-                    result = b;
-                    return true;
-                default:
-                    result = Convert.ToDecimal(value);
-                    return true;
-            }
+            result = Convert.ToDecimal(value);
+            return true;
         }
         catch
         {

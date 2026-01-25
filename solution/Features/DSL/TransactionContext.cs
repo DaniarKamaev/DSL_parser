@@ -1,5 +1,5 @@
-using csharp.Features.DSL.DCLModels;
 using csharp.Models;
+using csharp.Features.DSL.DCLModels;
 
 namespace csharp.Features.DSL;
 
@@ -17,9 +17,9 @@ public class TransactionContext
             Field.MerchantId => Transaction.MerchantId,
             Field.IpAddress => Transaction.IpAddress,
             Field.DeviceId => Transaction.DeviceId,
-            Field.UserAge => User?.Age,
-            Field.UserRegion => User?.Region,
-            _ => throw new ArgumentOutOfRangeException(nameof(field))
+            Field.UserAge => User.Age,
+            Field.UserRegion => User.Region,
+            _ => null
         };
     }
 }
