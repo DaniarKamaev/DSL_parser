@@ -52,22 +52,14 @@ public class RuleEvaluator
             
             _logger.LogDebug("Parsing DSL expression: {Expression}", rule.DslExpression);
             
-            var dslParserFactory = _serviceProvider.GetRequiredService<Func<string, DslParser>>();
-            var parser = dslParserFactory(rule.DslExpression);
+            var parser = new DslParser(rule.DslExpression);
             var parseResult = parser.Parse();
             
-            if (!parseResult.IsValid)
+            if (!parseResult.IsValid || parseResult.Expression == null)
             {
-                var errorMessage = string.Join(", ", parseResult.Errors.Select(e => e.Message));
+                var errorMessage = parseResult.Errors?.FirstOrDefault()?.Message ?? "Неизвестная ошибка";
                 result.Description = $"Ошибка в выражении DSL: {errorMessage}";
                 _logger.LogWarning("Rule {RuleId} has invalid DSL: {Error}", rule.Id, errorMessage);
-                return result;
-            }
-            
-            if (parseResult.Expression == null)
-            {
-                result.Description = "Не удалось создать выражение из DSL";
-                _logger.LogWarning("Rule {RuleId}: failed to create expression from DSL", rule.Id);
                 return result;
             }
             
@@ -92,6 +84,7 @@ public class RuleEvaluator
         {
             _logger.LogError(ex, "Error evaluating rule {RuleId}", rule.Id);
             result.Description = $"Ошибка при вычислении правила: {ex.Message}";
+            result.Matched = false;
         }
         
         return result;
