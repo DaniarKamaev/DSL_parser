@@ -86,7 +86,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             _logger.LogWarning("Пользователь не найден: {UserId}", userId);
             throw new NotFoundException(
                 message: "Пользователь не найден",
-                code: "USER_NOT_FOUND",
+                code: "NOT_FOUND",
                 traceId: Guid.NewGuid().ToString(),
                 path: "/api/v1/transactions"
             );
