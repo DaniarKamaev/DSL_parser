@@ -40,7 +40,7 @@ public class DslParser
                 Expression = expression,
                 Errors = _errors,
                 IsValid = _errors.Count == 0,
-                NormalizedExpression = NormalizeExpression(expression)
+                NormalizedExpression = NormalizeExpression()
             };
         }
         catch (ParseException ex)
@@ -51,6 +51,18 @@ public class DslParser
                 Message = ex.Message,
                 Position = ex.Position,
                 Near = ex.Near
+            });
+            return new ParseResult { Errors = _errors, IsValid = false };
+        }
+        catch (Exception ex)
+        {
+            var near = GetNearText();
+            _errors.Add(new DslError
+            {
+                Code = "DSL_PARSE_ERROR",
+                Message = ex.Message,
+                Position = _position,
+                Near = near
             });
             return new ParseResult { Errors = _errors, IsValid = false };
         }
@@ -450,8 +462,27 @@ public class DslParser
         return string.Empty;
     }
     
-    private string NormalizeExpression(ExpressionNode node)
+    private string NormalizeExpression()
     {
-        return _input.Trim().Replace("  ", " ");
+        try
+        {
+            var normalized = _input.Trim();
+            
+            while (normalized.Contains("  "))
+                normalized = normalized.Replace("  ", " ");
+            
+            normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"\s*([><!]?=|[><])\s*", " $1 ");
+            
+            normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"\s+(AND|OR|NOT)\s+", " $1 ", 
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            
+            normalized = normalized.Replace("( ", "(").Replace(" )", ")");
+            
+            return normalized;
+        }
+        catch
+        {
+            return _input.Trim();
+        }
     }
 }
