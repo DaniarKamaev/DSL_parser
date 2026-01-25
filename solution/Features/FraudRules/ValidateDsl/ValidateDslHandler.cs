@@ -10,11 +10,13 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
 {
     private readonly IHttpContextAccessor _accessor;
     private readonly IServiceProvider _serviceProvider;
+    private readonly ILogger _logger;
     
-    public ValidateDslHandler(IHttpContextAccessor accessor, IServiceProvider serviceProvider)
+    public ValidateDslHandler(IHttpContextAccessor accessor, IServiceProvider serviceProvider, ILogger<ValidateDslHandler> logger)
     {
         _accessor = accessor;
         _serviceProvider = serviceProvider;
+        _logger = logger;
     }
     
     public Task<DslValidateResponseDto> Handle(ValidateDslRequest request, CancellationToken cancellationToken)
@@ -85,8 +87,13 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
                 Code = e.Code,
                 Message = e.Message,
                 Position = e.Position,
-                Near = e.Near
+                Near = e.Near,
             }).ToList() ?? new List<DslErrorDto>();
+            foreach (var error in errors)
+            {
+                _logger.LogDebug(error.Near);
+                _logger.LogDebug("");
+            }
             
             var response = new DslValidateResponseDto
             {
