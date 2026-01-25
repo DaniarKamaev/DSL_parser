@@ -43,6 +43,7 @@ builder.Services.AddMediatR(cfg =>
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddTransient<Func<string, DslParser>>(serviceProvider => 
     input => new DslParser(input));
+builder.Services.AddScoped<ValidateDslHandler>();
 
 builder.Services.AddScoped<RuleEvaluator>();
 builder.Services.AddAuthorization();
@@ -161,6 +162,7 @@ app.Use(async (context, next) =>
     Console.WriteLine($"Request: {context.Request.Method} {context.Request.Path}");
     await next();
 });
+
 app.CreateTransactionMap();
 app.GetTransactionsMap();
 app.GetTransactionByIdMap();
