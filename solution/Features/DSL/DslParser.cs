@@ -277,42 +277,72 @@ public class DslParser
             _position++;
     }
     
-    private string GetNearText(int length = 5)
+    private string GetNearText()
+{
+    var operatorStart = -1;
+    var operatorEnd = -1;
+    
+    for (int i = Math.Min(_position, _input.Length - 1); i >= 0; i--)
     {
-        var start = Math.Max(0, _position - length);
-        var end = Math.Min(_input.Length, _position + length);
-    
-        var substring = _input.Substring(start, end - start);
-    
-        substring = substring.Trim();
-    
-        if (start > 0 && end < _input.Length)
+        var c = _input[i];
+        if (c == '>' || c == '<' || c == '=' || c == '!')
         {
-            var beforePos = _position - 1;
-            var afterPos = _position;
-        
-            if (beforePos >= 0 && afterPos < _input.Length)
-            {
-                var beforeChar = _input[beforePos];
-                var afterChar = _input[afterPos];
+            operatorEnd = i;
+            operatorStart = i;
             
-                if (char.IsLetterOrDigit(beforeChar) && char.IsLetterOrDigit(afterChar))
+            if (i > 0)
+            {
+                var prevChar = _input[i - 1];
+                if ((c == '=' && (prevChar == '>' || prevChar == '<' || prevChar == '!')) ||
+                    (c == '>' && prevChar == '=') ||
+                    (c == '<' && prevChar == '='))
                 {
-                    var identStart = beforePos;
-                    while (identStart > 0 && char.IsLetterOrDigit(_input[identStart - 1]))
-                        identStart--;
-                
-                    var identEnd = afterPos;
-                    while (identEnd < _input.Length - 1 && char.IsLetterOrDigit(_input[identEnd + 1]))
-                        identEnd++;
-                
-                    return _input.Substring(identStart, identEnd - identStart + 1);
+                    operatorStart = i - 1;
                 }
             }
+            break;
         }
-    
-        return substring;
     }
+    
+    if (operatorStart == -1)
+    {
+        if (_position < _input.Length)
+            return _input[_position].ToString();
+        return "";
+    }
+    
+    var @operator = _input.Substring(operatorStart, operatorEnd - operatorStart + 1);
+    
+    var wordStart = -1;
+    var wordEnd = -1;
+    
+    for (int i = operatorEnd + 1; i < _input.Length; i++)
+    {
+        if (!char.IsWhiteSpace(_input[i]))
+        {
+            wordStart = i;
+            break;
+        }
+    }
+    
+    if (wordStart != -1)
+    {
+        wordEnd = wordStart;
+        while (wordEnd < _input.Length && !char.IsWhiteSpace(_input[wordEnd]))
+        {
+            wordEnd++;
+        }
+        
+        var word = _input.Substring(wordStart, wordEnd - wordStart);
+        
+        if (word.Length > 10)
+            word = word.Substring(0, 10);
+        
+        return @operator + " " + word;
+    }
+    
+    return @operator;
+}
     
     private string ReadIdentifier()
     {
