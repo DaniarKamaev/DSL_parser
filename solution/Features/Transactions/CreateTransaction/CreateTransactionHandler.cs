@@ -45,6 +45,8 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
         var currentUserRole = AuthHelper.GetCurrentUserRole(_accessor);
         
         Guid userId;
+        Models.User user;
+
         if (currentUserRole == "ADMIN")
         {
             if (request.UserId == Guid.Empty)
@@ -55,23 +57,35 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 });
             }
             userId = request.UserId;
+    
+            user = await _db.Users
+                .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+    
+            if (user == null)
+            {
+                throw new NotFoundException(
+                    message: "Пользователь не найден",
+                    code: "USER_NOT_FOUND",
+                    traceId: Guid.NewGuid().ToString(),
+                    path: "/api/v1/transactions"
+                );
+            }
         }
         else
         {
             userId = currentUserId;
-        }
-        
-        var user = await _db.Users
-            .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
-        
-        if (user == null)
-        {
-            throw new NotFoundException(
-                message: "Пользователь не найден",
-                code: "NOT_FOUND",
-                traceId: Guid.NewGuid().ToString(),
-                path: "/api/v1/transactions"
-            );
+            user = await _db.Users
+                .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+    
+            if (user == null)
+            {
+                throw new NotFoundException(
+                    message: "Пользователь не найден",
+                    code: "USER_NOT_FOUND",
+                    traceId: Guid.NewGuid().ToString(),
+                    path: "/api/v1/transactions"
+                );
+            }
         }
         
         if (!user.IsActive)
