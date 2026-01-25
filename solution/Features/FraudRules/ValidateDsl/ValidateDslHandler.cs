@@ -10,16 +10,11 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
 {
     private readonly IHttpContextAccessor _accessor;
     private readonly IServiceProvider _serviceProvider;
-    private readonly ILogger<ValidateDslHandler> _logger;
     
-    public ValidateDslHandler(
-        IHttpContextAccessor accessor, 
-        IServiceProvider serviceProvider,
-        ILogger<ValidateDslHandler> logger)
+    public ValidateDslHandler(IHttpContextAccessor accessor, IServiceProvider serviceProvider)
     {
         _accessor = accessor;
         _serviceProvider = serviceProvider;
-        _logger = logger;
     }
     
     public Task<DslValidateResponseDto> Handle(ValidateDslRequest request, CancellationToken cancellationToken)
@@ -75,17 +70,6 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
             };
         }
         
-        if (dslExpression.Trim().StartsWith(";") || dslExpression.Trim().EndsWith(";"))
-        {
-            return new DslErrorDto
-            {
-                Code = "DSL_PARSE_ERROR",
-                Message = "Выражение не должно начинаться или заканчиваться точкой с запятой",
-                Position = dslExpression.Trim().StartsWith(";") ? 0 : dslExpression.Length - 1,
-                Near = dslExpression.Length > 20 ? dslExpression.Substring(0, 20) + "..." : dslExpression
-            };
-        }
-        
         return null;
     }
     
@@ -93,31 +77,28 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
     {
         try
         {
-            var dslParserFactory = _serviceProvider.GetRequiredService<Func<string, DslParser>>();
-            var parser = dslParserFactory(dslExpression);
+            var parser = new DslParser(dslExpression);
             var parseResult = parser.Parse();
+            
+            var errors = parseResult.Errors?.Select(e => new DslErrorDto
+            {
+                Code = e.Code,
+                Message = e.Message,
+                Position = e.Position,
+                Near = e.Near
+            }).ToList() ?? new List<DslErrorDto>();
             
             var response = new DslValidateResponseDto
             {
                 IsValid = parseResult.IsValid,
                 NormalizedExpression = parseResult.IsValid ? parseResult.NormalizedExpression : null,
-                Errors = parseResult.Errors?.Select(e => new DslErrorDto
-                {
-                    Code = e.Code,
-                    Message = e.Message,
-                    Position = e.Position,
-                    Near = e.Near
-                }).ToList() ?? new List<DslErrorDto>()
+                Errors = errors
             };
-            
-            _logger.LogInformation("DSL валидация завершена. Валидно: {IsValid}", response.IsValid);
             
             return response;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Ошибка при парсинге DSL выражения");
-            
             return new DslValidateResponseDto
             {
                 IsValid = false,

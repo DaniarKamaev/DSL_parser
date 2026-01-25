@@ -392,6 +392,6 @@ public class DslParser
     
     private string NormalizeExpression(ExpressionNode node)
     {
-        return _input.Trim();
+        return _input.Trim().Replace("  ", " ");
     }
 }
