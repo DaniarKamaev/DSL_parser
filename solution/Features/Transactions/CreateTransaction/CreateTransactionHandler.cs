@@ -86,9 +86,11 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             _logger.LogWarning("Пользователь не найден: {UserId}", userId);
             throw new NotFoundException(
                 message: "Пользователь не найден",
-                code: "NOT_FOUND",
+                code: "USER_NOT_FOUND",
                 traceId: Guid.NewGuid().ToString(),
-                path: "/api/v1/transactions"
+                path: "/api/v1/transactions",
+                details: new { userId = userId }
+                
             );
         }
         
@@ -428,17 +430,17 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     
     private TransactionDto MapToDto(Transaction transaction)
     {
-        object? metadata = null;
+        object metadata = null;
         
         if (!string.IsNullOrEmpty(transaction.Metadata))
         {
             try
             {
-                metadata = JsonSerializer.Deserialize<object>(transaction.Metadata);
+                metadata = JsonSerializer.Deserialize<object>(transaction.Metadata) ?? new object();
             }
             catch (JsonException)
             {
-                metadata = null;
+                metadata = new object();
             }
         }
         

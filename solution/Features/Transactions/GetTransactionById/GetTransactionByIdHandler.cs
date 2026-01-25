@@ -162,14 +162,11 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
         {
             try
             {
-                _logger.LogDebug("Десериализация метаданных для транзакции {TransactionId}: {Metadata}", 
-                    transaction.Id, transaction.Metadata);
-                metadata = JsonSerializer.Deserialize<object>(transaction.Metadata);
+                metadata = JsonSerializer.Deserialize<object>(transaction.Metadata) ?? new object();
             }
             catch (JsonException ex)
             {
-                _logger.LogWarning(ex, "Ошибка десериализации метаданных для транзакции {TransactionId}", transaction.Id);
-                metadata = null;
+                metadata = new object();
             }
         }
         

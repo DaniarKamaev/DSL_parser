@@ -6,6 +6,7 @@ namespace csharp.Exceptions
         public string TraceId { get; }
         public DateTime Timestamp { get; }
         public string Path { get; }
+        
         public object? Details { get; set; }
         
         public CastomException(
@@ -13,12 +14,14 @@ namespace csharp.Exceptions
             string message,
             string traceId,
             DateTime timestamp,
-            string path) : base(message)
+            string path,
+            object? details = null) : base(message)
         {
             Code = code;
             TraceId = traceId;
             Timestamp = timestamp;
             Path = path;
+            Details =  details;
         }
     }
     public record ApiErrorResponse(

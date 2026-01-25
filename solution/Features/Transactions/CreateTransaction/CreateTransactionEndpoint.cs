@@ -24,12 +24,14 @@ public static class CreateTransactionEndpoint
             }
             catch (BadRequestException ex)
             {
+                var details = new Details();
                 return Results.BadRequest(new ApiErrorResponse(
                     Code: ex.Code,
                     Message: ex.Message,
                     TraceId: ex.TraceId,
                     Timestamp: ex.Timestamp,
-                    Path: ex.Path
+                    Path: ex.Path,
+                    Details: details
                 ));
             }
             catch (NotFoundException ex)
@@ -39,7 +41,8 @@ public static class CreateTransactionEndpoint
                     Message: ex.Message,
                     TraceId: ex.TraceId,
                     Timestamp: ex.Timestamp,
-                    Path: ex.Path
+                    Path: ex.Path,
+                    Details: ex.Details
                 ));
             }
             catch (ForbiddenException ex)
