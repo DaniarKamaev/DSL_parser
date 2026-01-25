@@ -11,14 +11,15 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
     private readonly IHttpContextAccessor _accessor;
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger _logger;
-    
-    public ValidateDslHandler(IHttpContextAccessor accessor, IServiceProvider serviceProvider, ILogger<ValidateDslHandler> logger)
+
+    public ValidateDslHandler(IHttpContextAccessor accessor, IServiceProvider serviceProvider,
+        ILogger<ValidateDslHandler> logger)
     {
         _accessor = accessor;
         _serviceProvider = serviceProvider;
         _logger = logger;
     }
-    
+
     public Task<DslValidateResponseDto> Handle(ValidateDslRequest request, CancellationToken cancellationToken)
     {
         var userRole = AuthHelper.GetCurrentUserRole(_accessor);
@@ -31,7 +32,7 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
                 path: "/api/v1/fraud-rules/validate"
             );
         }
-        
+
         var basicValidationError = ValidateBasicConstraints(request.DslExpression);
         if (basicValidationError != null)
         {
@@ -42,12 +43,12 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
                 Errors = new List<DslErrorDto> { basicValidationError }
             });
         }
-        
+
         var result = GetValidationResult(request.DslExpression);
-        
+
         return Task.FromResult(result);
     }
-    
+
     private DslErrorDto? ValidateBasicConstraints(string dslExpression)
     {
         if (string.IsNullOrWhiteSpace(dslExpression))
@@ -60,7 +61,7 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
                 Near = ""
             };
         }
-        
+
         if (dslExpression.Length < 3 || dslExpression.Length > 2000)
         {
             var firstNonWhitespace = GetFirstNonWhitespaceIndex(dslExpression);
@@ -72,10 +73,10 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
                 Near = GetNearContext(dslExpression, firstNonWhitespace, 20)
             };
         }
-        
+
         return null;
     }
-    
+
     private int GetFirstNonWhitespaceIndex(string expression)
     {
         for (int i = 0; i < expression.Length; i++)
@@ -83,54 +84,57 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
             if (!char.IsWhiteSpace(expression[i]))
                 return i;
         }
+
         return 0;
     }
-    
+
     private string GetNearContext(string expression, int position, int contextLength = 20)
     {
         if (string.IsNullOrEmpty(expression) || position < 0 || position >= expression.Length)
             return "";
-            
+
         var start = Math.Max(0, position - contextLength / 2);
         var length = Math.Min(contextLength, expression.Length - start);
-        
-        if (start > 0) 
+
+        if (start > 0)
             return "..." + expression.Substring(start, length);
-            
+
         return expression.Substring(start, Math.Min(length, expression.Length));
     }
-    
+
     private DslValidateResponseDto GetValidationResult(string dslExpression)
     {
         try
         {
+            _logger.LogInformation("Starting DSL validation for expression: {Expression}", dslExpression);
+
             var parser = new DslParser(dslExpression);
             var parseResult = parser.Parse();
-            
+
+            _logger.LogInformation("Parse result: IsValid={IsValid}, ErrorCount={ErrorCount}",
+                parseResult.IsValid, parseResult.Errors?.Count ?? 0);
+
             var errors = new List<DslErrorDto>();
-            
+
             if (parseResult.Errors != null && parseResult.Errors.Count > 0)
             {
                 foreach (var error in parseResult.Errors)
                 {
+                    _logger.LogDebug("DSL Error: Code={Code}, Message={Message}, Position={Position}",
+                        error.Code, error.Message, error.Position);
+
                     var dslError = new DslErrorDto
                     {
                         Code = error.Code,
                         Message = error.Message,
-                        Position = error.Position,
+                        Position = error.Position ?? 0,
                         Near = GetNearContext(dslExpression, error.Position ?? 0, 20)
                     };
-                    
-                    if (dslError.Code == "DSL_PARSE_ERROR" && (dslError.Position < 0 || string.IsNullOrEmpty(dslError.Near)))
-                    {
-                        dslError.Position = Math.Max(0, error.Position ?? 0);
-                        dslError.Near = GetNearContext(dslExpression, dslError.Position ?? 0, 20);
-                    }
-                    
+
                     errors.Add(dslError);
                 }
             }
-            
+
             return new DslValidateResponseDto
             {
                 IsValid = parseResult.IsValid,
@@ -140,6 +144,7 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
         }
         catch (Exception ex)
         {
+            _logger.LogError(ex, "Error validating DSL expression");
             var firstNonWhitespace = GetFirstNonWhitespaceIndex(dslExpression);
             return new DslValidateResponseDto
             {

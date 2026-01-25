@@ -37,18 +37,18 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     public async Task<TransactionDecisionDto> Handle(CreateTransactionRequest request, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Начало обработки создания транзакции");
-        
+    
         var validationErrors = ValidateTransactionRequest(request);
         if (validationErrors.Any())
         {
             throw new ValidationException("Ошибка валидации полей транзакции", validationErrors);
         }
-        
+    
         var currentUserId = AuthHelper.GetCurrentUserId(_accessor);
         var currentUserRole = AuthHelper.GetCurrentUserRole(_accessor);
-        
+    
         Guid userId;
-        
+    
         if (currentUserRole == "ADMIN")
         {
             if (request.UserId == Guid.Empty)
