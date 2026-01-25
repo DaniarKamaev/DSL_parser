@@ -1,9 +1,11 @@
+using System.Text.Json;
 using csharp.Data;
 using csharp.Exceptions;
 using csharp.Features.Auth;
 using csharp.Features.DSL;
 using csharp.Features.DTO.FraudRuleDto;
 using csharp.Features.DTO.TransactionDto;
+using csharp.Models;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -107,8 +109,22 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
         };
     }
     
-    private TransactionDto MapToDto(csharp.Models.Transaction transaction)
+    private TransactionDto MapToDto(Transaction transaction)
     {
+        object? metadata = null;
+    
+        if (!string.IsNullOrEmpty(transaction.Metadata))
+        {
+            try
+            {
+                metadata = JsonSerializer.Deserialize<object>(transaction.Metadata);
+            }
+            catch (JsonException)
+            {
+                metadata = null;
+            }
+        }
+    
         return new TransactionDto
         {
             Id = transaction.Id,
@@ -132,7 +148,7 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
                 }
                 : null,
             IsFraud = transaction.IsFraud,
-            Metadata = transaction.Metadata,
+            Metadata = metadata,
             CreatedAt = transaction.CreatedAt ?? DateTime.UtcNow
         };
     }

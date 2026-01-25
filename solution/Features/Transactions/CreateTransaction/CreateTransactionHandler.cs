@@ -211,6 +211,19 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     {
         var errors = new List<FieldError>();
         
+        var currentUserId = AuthHelper.GetCurrentUserId(_accessor);
+        var currentUserRole = AuthHelper.GetCurrentUserRole(_accessor);
+    
+        if (currentUserRole == "USER" && request.UserId != Guid.Empty && request.UserId != currentUserId)
+        {
+            errors.Add(new FieldError
+            {
+                Field = "userId",
+                Issue = "USER can only create transactions for themselves",
+                RejectedValue = request.UserId
+            });
+        }
+        
         if (request.Amount <= 0)
         {
             errors.Add(new FieldError
@@ -395,7 +408,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     private TransactionDto MapToDto(Transaction transaction)
     {
         object? metadata = null;
-        
+    
         if (!string.IsNullOrEmpty(transaction.Metadata))
         {
             try
@@ -407,7 +420,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 metadata = null;
             }
         }
-        
+    
         return new TransactionDto
         {
             Id = transaction.Id,
