@@ -91,8 +91,8 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
             }).ToList() ?? new List<DslErrorDto>();
             foreach (var error in errors)
             {
-                _logger.LogWarning("Near cообщение" + error.Near);
-                _logger.LogWarning("");
+                _logger.LogInformation("Near cообщение" + error.Near);
+                _logger.LogInformation("!!!!!");
             }
             
             var response = new DslValidateResponseDto

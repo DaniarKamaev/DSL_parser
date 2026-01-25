@@ -6,7 +6,6 @@ namespace csharp.Exceptions
         public string TraceId { get; }
         public DateTime Timestamp { get; }
         public string Path { get; }
-        
         public object? Details { get; set; }
         
         public CastomException(
