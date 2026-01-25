@@ -2,10 +2,8 @@ using System.Text.Json;
 using csharp.Data;
 using csharp.Exceptions;
 using csharp.Features.Auth;
-using csharp.Features.DSL;
 using csharp.Features.DTO.FraudRuleDto;
 using csharp.Features.DTO.TransactionDto;
-using csharp.Models;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,16 +13,13 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
 {
     private readonly AntifraudContext _db;
     private readonly IHttpContextAccessor _accessor;
-    private readonly RuleEvaluator _ruleEvaluator;
     
     public GetTransactionByIdHandler(
         AntifraudContext db, 
-        IHttpContextAccessor accessor,
-        RuleEvaluator ruleEvaluator)
+        IHttpContextAccessor accessor)
     {
         _db = db;
         _accessor = accessor;
-        _ruleEvaluator = ruleEvaluator;
     }
     
     public async Task<TransactionDecisionDto> Handle(GetTransactionByIdRequest request, CancellationToken cancellationToken)
@@ -34,7 +29,7 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
         
         var transaction = await _db.Transactions
             .Include(t => t.TransactionRuleResults)
-            .ThenInclude(rr => rr.Rule)
+                .ThenInclude(rr => rr.Rule)
             .FirstOrDefaultAsync(t => t.Id == request.Id, cancellationToken);
         
         if (transaction == null)
@@ -47,6 +42,7 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             );
         }
         
+        // Проверяем права доступа
         if (currentUserRole == "USER" && transaction.UserId != currentUserId)
         {
             throw new ForbiddenException(
@@ -57,33 +53,34 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             );
         }
         
-        var user = await _db.Users
-            .FirstOrDefaultAsync(u => u.Id == transaction.UserId, cancellationToken);
+        var ruleResults = transaction.TransactionRuleResults
+            .Where(rr => rr.Rule != null)
+            .OrderBy(rr => rr.Rule!.Priority)
+            .ThenBy(rr => rr.Rule!.Id)
+            .Select(rr => new FraudRuleEvaluationResultDto
+            {
+                RuleId = rr.RuleId,
+                RuleName = rr.Rule!.Name,
+                Priority = rr.Rule.Priority,
+                Enabled = rr.Rule.Enabled,
+                Matched = rr.Matched,
+                Description = !string.IsNullOrWhiteSpace(rr.Description) 
+                    ? rr.Description 
+                    : $"Правило '{rr.Rule.Name}' " + 
+                      (rr.Matched ? "сработало" : "не сработало")
+            })
+            .ToList();
         
-        if (user == null)
-        {
-            throw new NotFoundException(
-                message: "Пользователь не найден",
-                code: "NOT_FOUND",
-                traceId: Guid.NewGuid().ToString(),
-                path: $"/api/v1/transactions/{request.Id}"
-            );
-        }
-        
-        var activeRules = await _db.FraudRules
+        var allActiveRules = await _db.FraudRules
             .Where(r => r.Enabled)
             .OrderBy(r => r.Priority)
             .ThenBy(r => r.Id)
             .ToListAsync(cancellationToken);
         
-        var ruleResults = new List<FraudRuleEvaluationResultDto>();
-        
-        foreach (var rule in activeRules)
+        foreach (var rule in allActiveRules)
         {
-            var savedResult = transaction.TransactionRuleResults?
-                .FirstOrDefault(rr => rr.RuleId == rule.Id);
-    
-            if (savedResult != null)
+            var existingResult = ruleResults.FirstOrDefault(r => r.RuleId == rule.Id);
+            if (existingResult == null)
             {
                 ruleResults.Add(new FraudRuleEvaluationResultDto
                 {
@@ -91,16 +88,16 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
                     RuleName = rule.Name,
                     Priority = rule.Priority,
                     Enabled = rule.Enabled,
-                    Matched = savedResult.Matched,
-                    Description = savedResult.Description ?? $"Правило '{rule.Name}'"
+                    Matched = false,
+                    Description = $"Правило '{rule.Name}' не применялось при создании транзакции"
                 });
             }
-            else
-            {
-                var evalResult = _ruleEvaluator.EvaluateRule(rule, transaction, user);
-                ruleResults.Add(evalResult);
-            }
         }
+        
+        ruleResults = ruleResults
+            .OrderBy(r => r.Priority)
+            .ThenBy(r => r.RuleId)
+            .ToList();
         
         return new TransactionDecisionDto
         {
@@ -109,10 +106,10 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
         };
     }
     
-    private TransactionDto MapToDto(Transaction transaction)
+    private TransactionDto MapToDto(csharp.Models.Transaction transaction)
     {
         object? metadata = null;
-    
+        
         if (!string.IsNullOrEmpty(transaction.Metadata))
         {
             try
@@ -124,7 +121,22 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
                 metadata = null;
             }
         }
-    
+        
+        TransactionLocationDto? location = null;
+        if (!string.IsNullOrEmpty(transaction.Country) || 
+            !string.IsNullOrEmpty(transaction.City) ||
+            transaction.Latitude.HasValue || 
+            transaction.Longitude.HasValue)
+        {
+            location = new TransactionLocationDto
+            {
+                Country = transaction.Country,
+                City = transaction.City,
+                Latitude = transaction.Latitude,
+                Longitude = transaction.Longitude
+            };
+        }
+        
         return new TransactionDto
         {
             Id = transaction.Id,
@@ -138,15 +150,7 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             IpAddress = transaction.IpAddress,
             DeviceId = transaction.DeviceId,
             Channel = transaction.Channel,
-            Location = transaction.Latitude.HasValue && transaction.Longitude.HasValue
-                ? new TransactionLocationDto
-                {
-                    Country = transaction.Country,
-                    City = transaction.City,
-                    Latitude = transaction.Latitude,
-                    Longitude = transaction.Longitude
-                }
-                : null,
+            Location = location,
             IsFraud = transaction.IsFraud,
             Metadata = metadata,
             CreatedAt = transaction.CreatedAt ?? DateTime.UtcNow

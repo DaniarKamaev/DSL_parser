@@ -11,6 +11,7 @@ using csharp.Features.DTO.TransactionDto;
 using csharp.Features.FraudRules.CreateFraudRule;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace csharp.Features.Transactions.CreateTransaction;
 
@@ -20,77 +21,80 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     private readonly RuleEvaluator _ruleEvaluator;
     private readonly IHttpContextAccessor _accessor;
     private readonly IServiceProvider _serviceProvider;
+    private readonly ILogger<CreateTransactionHandler> _logger;
     
     public CreateTransactionHandler(
         AntifraudContext db, 
         RuleEvaluator ruleEvaluator,
         IHttpContextAccessor accessor,
-        IServiceProvider serviceProvider)
+        IServiceProvider serviceProvider,
+        ILogger<CreateTransactionHandler> logger)
     {
         _db = db;
         _ruleEvaluator = ruleEvaluator;
         _accessor = accessor;
         _serviceProvider = serviceProvider;
+        _logger = logger;
     }
     
     public async Task<TransactionDecisionDto> Handle(CreateTransactionRequest request, CancellationToken cancellationToken)
     {
+        _logger.LogInformation("Начало обработки создания транзакции. Amount: {Amount}, Currency: {Currency}", 
+            request.Amount, request.Currency);
+        
         var validationErrors = ValidateTransactionRequest(request);
         if (validationErrors.Any())
         {
+            _logger.LogWarning("Ошибки валидации транзакции: {ErrorCount} ошибок", validationErrors.Count);
+            foreach (var error in validationErrors)
+            {
+                _logger.LogDebug("Ошибка валидации: {Field} - {Issue}", error.Field, error.Issue);
+            }
             throw new ValidationException("Ошибка валидации полей транзакции", validationErrors);
         }
         
         var currentUserId = AuthHelper.GetCurrentUserId(_accessor);
         var currentUserRole = AuthHelper.GetCurrentUserRole(_accessor);
         
+        _logger.LogDebug("Текущий пользователь: ID={UserId}, Role={UserRole}", currentUserId, currentUserRole);
+        
         Guid userId;
-        Models.User user;
-
         if (currentUserRole == "ADMIN")
         {
             if (request.UserId == Guid.Empty)
             {
+                _logger.LogWarning("ADMIN не указал userId при создании транзакции");
                 throw new ValidationException("userId обязателен для ADMIN", new List<FieldError>
                 {
                     new() { Field = "userId", Issue = "Поле обязательно для ADMIN" }
                 });
             }
             userId = request.UserId;
-    
-            user = await _db.Users
-                .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
-    
-            if (user == null)
-            {
-                throw new NotFoundException(
-                    message: "Пользователь не найден",
-                    code: "USER_NOT_FOUND",
-                    traceId: Guid.NewGuid().ToString(),
-                    path: "/api/v1/transactions"
-                );
-            }
+            _logger.LogDebug("ADMIN создает транзакцию для пользователя: {TargetUserId}", userId);
         }
         else
         {
             userId = currentUserId;
-            user = await _db.Users
-                .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
-    
-            if (request.UserId != Guid.Empty && request.UserId != currentUserId)
-            {
-                throw new ForbiddenException(
-                    message: "Недостаточно прав для создания транзакции для другого пользователя",
-                    code: "FORBIDDEN",
-                    traceId: Guid.NewGuid().ToString(),
-                    path: "/api/v1/transactions"
-                );
-            }
-            userId = currentUserId;
+            _logger.LogDebug("USER создает транзакцию для себя: {UserId}", userId);
+        }
+        
+        var user = await _db.Users
+            .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        
+        if (user == null)
+        {
+            _logger.LogWarning("Пользователь не найден: {UserId}", userId);
+            throw new NotFoundException(
+                message: "Пользователь не найден",
+                code: "USER_NOT_FOUND",
+                traceId: Guid.NewGuid().ToString(),
+                path: "/api/v1/transactions"
+            );
         }
         
         if (!user.IsActive)
         {
+            _logger.LogWarning("Попытка создания транзакции для деактивированного пользователя: {UserId}", userId);
             throw new ForbiddenException(
                 message: "Пользователь деактивирован",
                 code: "FORBIDDEN",
@@ -104,6 +108,8 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             .OrderBy(r => r.Priority)
             .ThenBy(r => r.Id)
             .ToListAsync(cancellationToken);
+        
+        _logger.LogInformation("Загружено активных правил: {RuleCount}", activeRules.Count);
         
         var transaction = new Transaction
         {
@@ -129,15 +135,25 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             Status = "PENDING"
         };
         
+        _logger.LogDebug("Создана транзакция: ID={TransactionId}, UserId={UserId}", transaction.Id, transaction.UserId);
+        
         var ruleResults = new List<TransactionRuleResult>();
         var dtoRuleResults = new List<FraudRuleEvaluationResultDto>();
         bool isFraud = false;
+        
+        _logger.LogDebug("Начинаем оценку правил для транзакции {TransactionId}", transaction.Id);
         
         foreach (var rule in activeRules)
         {
             try
             {
+                _logger.LogDebug("Оценка правила: {RuleName} (ID: {RuleId}, Priority: {Priority})", 
+                    rule.Name, rule.Id, rule.Priority);
+                
                 var result = _ruleEvaluator.EvaluateRule(rule, transaction, user);
+                
+                _logger.LogDebug("Результат оценки правила {RuleId}: Matched={Matched}", 
+                    rule.Id, result.Matched);
                 
                 var ruleResult = new TransactionRuleResult
                 {
@@ -153,10 +169,15 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 dtoRuleResults.Add(result);
                 
                 if (result.Matched)
+                {
                     isFraud = true;
+                    _logger.LogDebug("Правило {RuleId} сработало, транзакция помечена как фрод", rule.Id);
+                }
             }
             catch (Exception ex)
             {
+                _logger.LogError(ex, "Ошибка при оценке правила {RuleId}: {ErrorMessage}", rule.Id, ex.Message);
+                
                 var errorResult = new FraudRuleEvaluationResultDto
                 {
                     RuleId = rule.Id,
@@ -186,44 +207,43 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
         transaction.Status = isFraud ? "DECLINED" : "APPROVED";
         transaction.IsFraud = isFraud;
         
+        _logger.LogInformation("Транзакция {TransactionId} оценена. Статус: {Status}, IsFraud: {IsFraud}, Сработало правил: {MatchedCount}/{TotalRules}", 
+            transaction.Id, transaction.Status, transaction.IsFraud, 
+            dtoRuleResults.Count(r => r.Matched), dtoRuleResults.Count);
+        
         await using var dbTransaction = await _db.Database.BeginTransactionAsync(cancellationToken);
         
         try
         {
+            _logger.LogDebug("Сохранение транзакции и результатов в БД");
             await _db.Transactions.AddAsync(transaction, cancellationToken);
             await _db.TransactionRuleResults.AddRangeAsync(ruleResults, cancellationToken);
             await _db.SaveChangesAsync(cancellationToken);
             await dbTransaction.CommitAsync(cancellationToken);
+            
+            _logger.LogInformation("Транзакция {TransactionId} успешно сохранена в БД", transaction.Id);
         }
         catch (Exception ex)
         {
+            _logger.LogError(ex, "Ошибка сохранения транзакции {TransactionId} в БД", transaction.Id);
             await dbTransaction.RollbackAsync(cancellationToken);
             throw new Exception($"Ошибка сохранения транзакции: {ex.Message}", ex);
         }
         
-        return new TransactionDecisionDto
+        var response = new TransactionDecisionDto
         {
             Transaction = MapToDto(transaction),
             RuleResults = dtoRuleResults
         };
+        
+        _logger.LogInformation("Транзакция {TransactionId} успешно создана", transaction.Id);
+        
+        return response;
     }
     
     private List<FieldError> ValidateTransactionRequest(CreateTransactionRequest request)
     {
         var errors = new List<FieldError>();
-        
-        var currentUserId = AuthHelper.GetCurrentUserId(_accessor);
-        var currentUserRole = AuthHelper.GetCurrentUserRole(_accessor);
-    
-        if (currentUserRole == "USER" && request.UserId != Guid.Empty && request.UserId != currentUserId)
-        {
-            errors.Add(new FieldError
-            {
-                Field = "userId",
-                Issue = "USER can only create transactions for themselves",
-                RejectedValue = request.UserId
-            });
-        }
         
         if (request.Amount <= 0)
         {
@@ -409,7 +429,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
     private TransactionDto MapToDto(Transaction transaction)
     {
         object? metadata = null;
-    
+        
         if (!string.IsNullOrEmpty(transaction.Metadata))
         {
             try
@@ -421,7 +441,22 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 metadata = null;
             }
         }
-    
+        
+        TransactionLocationDto? location = null;
+        if (!string.IsNullOrEmpty(transaction.Country) || 
+            !string.IsNullOrEmpty(transaction.City) ||
+            transaction.Latitude.HasValue || 
+            transaction.Longitude.HasValue)
+        {
+            location = new TransactionLocationDto
+            {
+                Country = transaction.Country,
+                City = transaction.City,
+                Latitude = transaction.Latitude,
+                Longitude = transaction.Longitude
+            };
+        }
+        
         return new TransactionDto
         {
             Id = transaction.Id,
@@ -435,15 +470,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             IpAddress = transaction.IpAddress,
             DeviceId = transaction.DeviceId,
             Channel = transaction.Channel,
-            Location = transaction.Latitude.HasValue && transaction.Longitude.HasValue
-                ? new TransactionLocationDto
-                {
-                    Country = transaction.Country,
-                    City = transaction.City,
-                    Latitude = transaction.Latitude,
-                    Longitude = transaction.Longitude
-                }
-                : null,
+            Location = location,
             IsFraud = transaction.IsFraud,
             Metadata = metadata,
             CreatedAt = transaction.CreatedAt ?? DateTime.UtcNow
