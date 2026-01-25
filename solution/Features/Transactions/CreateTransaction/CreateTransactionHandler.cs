@@ -90,7 +90,6 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
                 traceId: Guid.NewGuid().ToString(),
                 path: "/api/v1/transactions",
                 details: new { userId = userId }
-                
             );
         }
         
@@ -474,7 +473,7 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             Channel = transaction.Channel,
             Location = location,
             IsFraud = transaction.IsFraud,
-            Metadata = metadata,
+            Metadata = transaction.Metadata,
             CreatedAt = transaction.CreatedAt ?? DateTime.UtcNow
         };
     }

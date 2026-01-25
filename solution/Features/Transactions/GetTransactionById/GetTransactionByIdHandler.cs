@@ -200,7 +200,7 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             Channel = transaction.Channel,
             Location = location,
             IsFraud = transaction.IsFraud,
-            Metadata = metadata,
+            Metadata = transaction.Metadata,
             CreatedAt = transaction.CreatedAt ?? DateTime.UtcNow
         };
         

@@ -24,14 +24,13 @@ public static class CreateTransactionEndpoint
             }
             catch (BadRequestException ex)
             {
-                var details = new Details();
                 return Results.BadRequest(new ApiErrorResponse(
                     Code: ex.Code,
                     Message: ex.Message,
                     TraceId: ex.TraceId,
                     Timestamp: ex.Timestamp,
                     Path: ex.Path,
-                    Details: details
+                    Details: new {hint = "Проверьте запятые/кавычки"}
                 ));
             }
             catch (NotFoundException ex)
