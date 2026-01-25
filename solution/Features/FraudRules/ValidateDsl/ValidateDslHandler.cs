@@ -106,13 +106,8 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
     {
         try
         {
-            _logger.LogInformation("Starting DSL validation for expression: {Expression}", dslExpression);
-
             var parser = new DslParser(dslExpression);
             var parseResult = parser.Parse();
-
-            _logger.LogInformation("Parse result: IsValid={IsValid}, ErrorCount={ErrorCount}",
-                parseResult.IsValid, parseResult.Errors?.Count ?? 0);
 
             var errors = new List<DslErrorDto>();
 
@@ -120,9 +115,6 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
             {
                 foreach (var error in parseResult.Errors)
                 {
-                    _logger.LogDebug("DSL Error: Code={Code}, Message={Message}, Position={Position}",
-                        error.Code, error.Message, error.Position);
-
                     var dslError = new DslErrorDto
                     {
                         Code = error.Code,
@@ -144,7 +136,6 @@ public class ValidateDslHandler : IRequestHandler<ValidateDslRequest, DslValidat
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error validating DSL expression");
             var firstNonWhitespace = GetFirstNonWhitespaceIndex(dslExpression);
             return new DslValidateResponseDto
             {

@@ -28,12 +28,8 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
     
     public async Task<TransactionDecisionDto> Handle(GetTransactionByIdRequest request, CancellationToken cancellationToken)
     {
-        _logger.LogInformation("Обработка запроса GetTransactionById для ID: {TransactionId}", request.Id);
-        
         var currentUserId = AuthHelper.GetCurrentUserId(_accessor);
         var currentUserRole = AuthHelper.GetCurrentUserRole(_accessor);
-        
-        _logger.LogDebug("Текущий пользователь: ID={UserId}, Role={UserRole}", currentUserId, currentUserRole);
         
         var transaction = await _db.Transactions
             .Include(t => t.TransactionRuleResults)
@@ -51,13 +47,8 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             );
         }
         
-        _logger.LogDebug("Транзакция найдена: ID={TransactionId}, UserId={UserId}, Status={Status}, IsFraud={IsFraud}", 
-            transaction.Id, transaction.UserId, transaction.Status, transaction.IsFraud);
-        
         if (currentUserRole == "USER" && transaction.UserId != currentUserId)
         {
-            _logger.LogWarning("USER пытается получить чужую транзакцию. UserId={UserId}, TransactionUserId={TransactionUserId}", 
-                currentUserId, transaction.UserId);
             throw new ForbiddenException(
                 message: "Недостаточно прав для просмотра данной транзакции",
                 code: "FORBIDDEN",
@@ -65,8 +56,6 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
                 path: $"/api/v1/transactions/{request.Id}"
             );
         }
-        
-        _logger.LogDebug("Права доступа проверены. Пользователь имеет доступ к транзакции.");
         
         var allActiveRules = await _db.FraudRules
             .Where(r => r.Enabled)
@@ -77,8 +66,6 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
         var savedRuleResults = transaction.TransactionRuleResults
             .Where(rr => rr.Rule != null)
             .ToList();
-        
-        _logger.LogDebug("Найдено сохраненных результатов правил: {Count}", savedRuleResults.Count);
         
         var ruleResults = new List<FraudRuleEvaluationResultDto>();
         
@@ -120,13 +107,7 @@ public class GetTransactionByIdHandler : IRequestHandler<GetTransactionByIdReque
             .ThenBy(r => r.RuleId)
             .ToList();
         
-        _logger.LogInformation("Сформировано {Count} результатов правил для транзакции {TransactionId}", 
-            ruleResults.Count, transaction.Id);
-        
         var transactionDto = MapToDto(transaction);
-        
-        _logger.LogInformation("GetTransactionById успешно обработан для {TransactionId}. Возвращаем {RuleCount} результатов правил", 
-            transaction.Id, ruleResults.Count);
         
         return new TransactionDecisionDto
         {

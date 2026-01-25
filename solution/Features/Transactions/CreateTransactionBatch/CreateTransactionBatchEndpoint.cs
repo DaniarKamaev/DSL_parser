@@ -53,7 +53,6 @@ public static class CreateTransactionBatchEndpoint
                         TraceId: Guid.NewGuid().ToString(),
                         Timestamp: DateTime.UtcNow,
                         Path: "/api/v1/transactions/batch"
-                        //FieldErrors: ex.Errors
                     ),
                     statusCode: StatusCodes.Status422UnprocessableEntity
                 );

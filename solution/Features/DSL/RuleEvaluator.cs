@@ -21,8 +21,6 @@ public class RuleEvaluator
         Transaction transaction, 
         Models.User user)
     {
-        _logger.LogInformation("Evaluating rule {RuleName} for transaction {TransactionId}", 
-            rule.Name, transaction.Id);
         
         var result = new FraudRuleEvaluationResultDto
         {
@@ -39,18 +37,14 @@ public class RuleEvaluator
             if (!rule.Enabled)
             {
                 result.Description = "Правило отключено";
-                _logger.LogDebug("Rule {RuleId} is disabled", rule.Id);
                 return result;
             }
             
             if (string.IsNullOrWhiteSpace(rule.DslExpression))
             {
                 result.Description = "Выражение DSL пустое";
-                _logger.LogWarning("Rule {RuleId} has empty DSL expression", rule.Id);
                 return result;
             }
-            
-            _logger.LogDebug("Parsing DSL expression: {Expression}", rule.DslExpression);
             
             var parser = new DslParser(rule.DslExpression);
             var parseResult = parser.Parse();
@@ -69,20 +63,15 @@ public class RuleEvaluator
                 User = user
             };
             
-            _logger.LogDebug("Evaluating expression for transaction {TransactionId}", transaction.Id);
             var matched = parseResult.Expression.Evaluate(context);
             result.Matched = matched;
             
             result.Description = matched 
                 ? $"Правило '{rule.Name}' сработало: {rule.DslExpression}"
                 : $"Правило '{rule.Name}' не сработало: {rule.DslExpression}";
-            
-            _logger.LogInformation("Rule {RuleId} evaluated to {Matched} for transaction {TransactionId}", 
-                rule.Id, matched, transaction.Id);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error evaluating rule {RuleId}", rule.Id);
             result.Description = $"Ошибка при вычислении правила: {ex.Message}";
             result.Matched = false;
         }
