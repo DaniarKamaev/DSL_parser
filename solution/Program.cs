@@ -156,6 +156,11 @@ app.UpdateFraudRuleMap();
 app.DeleteFraudRuleMap();
 app.ValidateDslMap();
 
+app.Use(async (context, next) =>
+{
+    Console.WriteLine($"Request: {context.Request.Method} {context.Request.Path}");
+    await next();
+});
 app.CreateTransactionMap();
 app.GetTransactionsMap();
 app.GetTransactionByIdMap();

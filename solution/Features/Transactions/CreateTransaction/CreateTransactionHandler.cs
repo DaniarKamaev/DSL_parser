@@ -77,15 +77,16 @@ public class CreateTransactionHandler : IRequestHandler<CreateTransactionRequest
             user = await _db.Users
                 .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
     
-            if (user == null)
+            if (request.UserId != Guid.Empty && request.UserId != currentUserId)
             {
-                throw new NotFoundException(
-                    message: "Пользователь не найден",
-                    code: "USER_NOT_FOUND",
+                throw new ForbiddenException(
+                    message: "Недостаточно прав для создания транзакции для другого пользователя",
+                    code: "FORBIDDEN",
                     traceId: Guid.NewGuid().ToString(),
                     path: "/api/v1/transactions"
                 );
             }
+            userId = currentUserId;
         }
         
         if (!user.IsActive)

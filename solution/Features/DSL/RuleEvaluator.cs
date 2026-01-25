@@ -21,6 +21,9 @@ public class RuleEvaluator
         Transaction transaction, 
         Models.User user)
     {
+        _logger.LogInformation("Evaluating rule {RuleName} for transaction {TransactionId}", 
+            rule.Name, transaction.Id);
+        
         var result = new FraudRuleEvaluationResultDto
         {
             RuleId = rule.Id,
@@ -36,14 +39,18 @@ public class RuleEvaluator
             if (!rule.Enabled)
             {
                 result.Description = "Правило отключено";
+                _logger.LogDebug("Rule {RuleId} is disabled", rule.Id);
                 return result;
             }
             
             if (string.IsNullOrWhiteSpace(rule.DslExpression))
             {
                 result.Description = "Выражение DSL пустое";
+                _logger.LogWarning("Rule {RuleId} has empty DSL expression", rule.Id);
                 return result;
             }
+            
+            _logger.LogDebug("Parsing DSL expression: {Expression}", rule.DslExpression);
             
             var dslParserFactory = _serviceProvider.GetRequiredService<Func<string, DslParser>>();
             var parser = dslParserFactory(rule.DslExpression);
@@ -51,13 +58,16 @@ public class RuleEvaluator
             
             if (!parseResult.IsValid)
             {
-                result.Description = $"Ошибка в выражении DSL: {string.Join(", ", parseResult.Errors.Select(e => e.Message))}";
+                var errorMessage = string.Join(", ", parseResult.Errors.Select(e => e.Message));
+                result.Description = $"Ошибка в выражении DSL: {errorMessage}";
+                _logger.LogWarning("Rule {RuleId} has invalid DSL: {Error}", rule.Id, errorMessage);
                 return result;
             }
             
             if (parseResult.Expression == null)
             {
                 result.Description = "Не удалось создать выражение из DSL";
+                _logger.LogWarning("Rule {RuleId}: failed to create expression from DSL", rule.Id);
                 return result;
             }
             
@@ -67,6 +77,7 @@ public class RuleEvaluator
                 User = user
             };
             
+            _logger.LogDebug("Evaluating expression for transaction {TransactionId}", transaction.Id);
             var matched = parseResult.Expression.Evaluate(context);
             result.Matched = matched;
             
@@ -74,7 +85,7 @@ public class RuleEvaluator
                 ? $"Правило '{rule.Name}' сработало: {rule.DslExpression}"
                 : $"Правило '{rule.Name}' не сработало: {rule.DslExpression}";
             
-            _logger.LogDebug("Rule {RuleId} evaluated to {Matched} for transaction {TransactionId}", 
+            _logger.LogInformation("Rule {RuleId} evaluated to {Matched} for transaction {TransactionId}", 
                 rule.Id, matched, transaction.Id);
         }
         catch (Exception ex)

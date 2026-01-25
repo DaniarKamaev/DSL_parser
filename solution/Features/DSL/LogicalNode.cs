@@ -13,8 +13,8 @@ public class LogicalNode : ExpressionNode
         {
             LogicalOperator.And => Children.All(c => c.Evaluate(context)),
             LogicalOperator.Or => Children.Any(c => c.Evaluate(context)),
-            LogicalOperator.Not => !Children.First().Evaluate(context),
-            _ => throw new NotSupportedException($"Operator {Operator} not supported")
+            LogicalOperator.Not => Children.Count == 1 && !Children[0].Evaluate(context),
+            _ => false
         };
     }
 }
